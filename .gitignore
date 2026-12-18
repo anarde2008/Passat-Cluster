@@ -1,0 +1,27 @@
+# macOS / Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.xcscmblueprint
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 实车采集临时产物（探测报告/快照，非工程源码）
+tools/can_*.txt
+tools/gear_*.txt
+tools/uds_probe_*.txt
+tools/vgate_probe_report_*.txt
+
+# 预览截图（体积大，非编译输入）
+preview/*.png
+
+# 系统
+.DS_Store
+Thumbs.db

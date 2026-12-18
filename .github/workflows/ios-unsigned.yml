@@ -1,0 +1,55 @@
+name: Build unsigned IPA
+
+# 没有 Mac 也能出包：GitHub Actions 的 macOS runner 上 xcodebuild 编译（不签名），
+# 产出 PassatCluster-unsigned.ipa，下载到 Windows 11 用 Sideloadly 以你的 Apple ID 自签安装。
+#
+# 用法：
+#   1. 把 PassatCluster 这个文件夹本身推成一个 GitHub 仓库（public 免费；private 会消耗 Actions 分钟数）。
+#   2. 推到 main 分支（或在 Actions 页点 “Run workflow”）即触发。
+#   3. 构建结束后在 Actions run 的 Artifacts 里下载 PassatCluster-unsigned-ipa。
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PassatCluster.xcodeproj \
+            -scheme PassatCluster \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tail -n 80
+
+      - name: Package IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/PassatCluster.app"
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          # Sideloadly 只认 .ipa（zip）；用 ditto 保留符号链接与权限
+          zip -qry PassatCluster-unsigned.ipa Payload
+          ls -lh PassatCluster-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PassatCluster-unsigned-ipa
+          path: PassatCluster-unsigned.ipa
+          if-no-files-found: error

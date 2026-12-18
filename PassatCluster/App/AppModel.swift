@@ -1,0 +1,407 @@
+import Foundation
+import SwiftUI
+import Combine
+import CoreBluetooth
+import UIKit
+import MediaPlayer
+
+@MainActor
+final class AppModel: ObservableObject {
+
+    enum Mode: Equatable {
+        case idle
+        case connecting
+        case real
+        case mock
+        case failed(String)
+
+        var label: String {
+            switch self {
+            case .idle: return "未连接"
+            case .connecting: return "连接中…"
+            case .real: return "已连接"
+            case .mock: return "演示模式（模拟数据）"
+            case .failed(let msg): return "异常：\(msg)"
+            }
+        }
+    }
+
+    // 运行状态
+    @Published private(set) var mode: Mode = .idle
+    @Published private(set) var telemetry = Telemetry()
+    @Published private(set) var vendor = VendorSignals.unknown
+    @Published private(set) var vin: String?
+    @Published private(set) var adapterInfo = ""
+    @Published private(set) var supportedPIDs: Set<UInt8> = []
+    @Published private(set) var rateHz: Double = 0
+    @Published private(set) var lastError: String?
+
+    // 设备侧状态（手机电量/充电态、BLE 信号强度、指令往返延迟）
+    @Published private(set) var phone = PhoneStatus.snapshot()
+    @Published private(set) var rssi: Int?
+    @Published private(set) var linkLatency: TimeInterval?
+    /// 系统 Now Playing（MediaRemote 优先：CarPlay 下 Everplay 等任意播放器；回退系统「音乐」App）
+    @Published private(set) var nowPlaying = NowPlayingInfo.empty
+
+    // BLE 扫描状态（由 ble 转发，供连接页直接观察）
+    @Published private(set) var bleState: CBManagerState = .unknown
+    @Published private(set) var devices: [DiscoveredDevice] = []
+    @Published private(set) var bleError: String?
+    @Published private(set) var bleConnectedName: String?
+    @Published private(set) var isScanning = false
+
+    // 页面开关
+    @Published var showConnectSheet = false
+    @Published var showProbe = false
+
+    // 圆盘配色：默认按日期每日随机；当日手动换色后记住（跨日自动失效）
+    @Published private(set) var themeOverrideIndex: Int?
+    @Published private(set) var themeOverrideDay: Int = 0
+    private static let themeOverrideKey = "dialThemeOverride"
+
+    let ble = BLEOBDTransport()
+    private(set) var session: ELM327Session?
+    private let nowPlayingService = NowPlayingService()
+
+    private var sim: SimulatedTransport?
+    private var pollTask: Task<Void, Never>?
+    private var vendorTask: Task<Void, Never>?
+    private var scanTimeoutTask: Task<Void, Never>?
+    private var phoneTask: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
+    private var isMock = false
+    private var probePaused = false
+    private var lastTripTime: Date?
+    private var lastTripSpeed: Double = 0
+
+    init() {
+        ble.onUnexpectedDisconnect = { [weak self] in
+            self?.handleUnexpectedDisconnect()
+        }
+        ble.$devices.sink { [weak self] list in
+            Task { @MainActor in self?.devices = list }
+        }.store(in: &cancellables)
+        ble.$bleState.sink { [weak self] state in
+            Task { @MainActor in self?.bleState = state }
+        }.store(in: &cancellables)
+        ble.$lastError.sink { [weak self] err in
+            Task { @MainActor in self?.bleError = err }
+        }.store(in: &cancellables)
+        ble.$isConnected.sink { [weak self] connected in
+            Task { @MainActor in
+                self?.bleConnectedName = connected ? self?.ble.connectedName : nil
+            }
+        }.store(in: &cancellables)
+        ble.$rssi.sink { [weak self] value in
+            Task { @MainActor in self?.rssi = value }
+        }.store(in: &cancellables)
+
+        if let saved = UserDefaults.standard.dictionary(forKey: Self.themeOverrideKey) as? [String: Int],
+           let day = saved["day"], let idx = saved["index"] {
+            themeOverrideDay = day
+            themeOverrideIndex = idx
+        }
+    }
+
+    // MARK: - 圆盘配色（每日随机 / 当日手动切换）
+
+    func palette(for date: Date) -> DialPalette {
+        let key = DialPalette.dayKey(for: date)
+        if let idx = themeOverrideIndex, themeOverrideDay == key {
+            return DialPalette.all[idx % DialPalette.all.count]
+        }
+        return DialPalette.daily(for: date)
+    }
+
+    /// 轻点圆盘：切到下一个配色（只对当天生效，次日恢复按日期随机）
+    func cyclePalette(for date: Date) {
+        let key = DialPalette.dayKey(for: date)
+        let next = (palette(for: date).id + 1) % DialPalette.all.count
+        themeOverrideIndex = next
+        themeOverrideDay = key
+        UserDefaults.standard.set(["day": key, "index": next], forKey: Self.themeOverrideKey)
+    }
+
+    func onAppear() {
+        ble.activate()
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        phone = PhoneStatus.snapshot()
+        // MediaRemote 可用时不需要媒体库权限；仅回退到系统「音乐」App 时才申请
+        if !nowPlayingService.usesMediaRemote {
+            MPMediaLibrary.requestAuthorization { _ in }
+        }
+        if phoneTask == nil {
+            phoneTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guard let self else { return }
+                    self.phone = PhoneStatus.snapshot()
+                    self.nowPlaying = await self.nowPlayingService.refresh()
+                }
+            }
+        }
+    }
+
+    var isRealMode: Bool { mode == .real }
+    var isMockMode: Bool { mode == .mock }
+    var supportedDataPIDs: Set<UInt8> { supportedPIDs.subtracting(PIDCatalog.maskPIDs) }
+
+    // MARK: - 扫描
+
+    func startScan() {
+        guard mode != .connecting else { return }
+        ble.startScan()
+        isScanning = true
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.stopScan()
+        }
+    }
+
+    func stopScan() {
+        ble.stopScan()
+        isScanning = false
+        scanTimeoutTask?.cancel()
+        scanTimeoutTask = nil
+    }
+
+    // MARK: - 真实适配器连接
+
+    func connect(to device: DiscoveredDevice) {
+        guard mode != .connecting else { return }
+        stopScan()
+        stopPolling()
+        teardownLink()
+        probePaused = false
+        mode = .connecting
+        lastError = nil
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.ble.connect(to: device)
+                guard self.mode == .connecting else { return }
+                self.mode = .real
+                self.beginSession(link: self.ble, mock: false)
+            } catch {
+                guard self.mode == .connecting else { return }
+                let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.mode = .failed(msg)
+                self.lastError = msg
+            }
+        }
+    }
+
+    func disconnect() {
+        stopPolling()
+        teardownLink()
+        probePaused = false
+        sim?.stop()
+        sim = nil
+        isMock = false
+        mode = .idle
+        vendor = .unknown
+        linkLatency = nil
+    }
+
+    // MARK: - 演示模式
+
+    func startMock() {
+        stopScan()
+        stopPolling()
+        teardownLink()
+        probePaused = false
+
+        let s = SimulatedTransport()
+        sim = s
+        s.start()
+        mode = .mock
+        lastError = nil
+        beginSession(link: s, mock: true)
+
+        vendorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 70_000_000)
+                guard let self, !Task.isCancelled else { return }
+                if let s = self.sim {
+                    self.vendor = s.vendor
+                    self.telemetry.tripKm = s.tripKm
+                    self.telemetry.tripSeconds = s.tripSeconds
+                    self.telemetry.samples[0xA6] = Sample(value: 43210.5 + s.tripKm, time: Date())
+                }
+            }
+        }
+    }
+
+    // MARK: - 会话
+
+    private func beginSession(link: OBDByteLink, mock: Bool) {
+        let s = ELM327Session(link: link)
+        session = s
+        isMock = mock
+        telemetry = Telemetry()
+        vendor = .unknown
+        vin = nil
+        adapterInfo = ""
+        supportedPIDs = []
+        rateHz = 0
+        lastError = nil
+        lastTripTime = nil
+        lastTripSpeed = 0
+        VendorTelemetryService.shared.reset()
+        pollTask = Task { [weak self] in
+            await self?.runSession(s)
+        }
+    }
+
+    private func runSession(_ s: ELM327Session) async {
+        do {
+            try await s.initialize()
+        } catch {
+            if Task.isCancelled { return }
+            failSession(error)
+            return
+        }
+        if Task.isCancelled { return }
+        adapterInfo = s.adapterVersion + " · " + s.protocolDescription
+
+        if let raw = try? await s.send("0902", timeout: 4.0) {
+            vin = ELMResponseParser.parseMode09VIN(raw)
+        }
+        if Task.isCancelled { return }
+
+        let sup = await TelemetryService.shared.discoverSupported(session: s)
+        if Task.isCancelled { return }
+        guard !sup.isEmpty else {
+            failSession(OBDLinkError.adapterInitFailed("车辆无 OBD 响应（0100 无数据）。请确认点火开关在 ON 且适配器插紧"))
+            return
+        }
+        supportedPIDs = sup
+        startPolling(s)
+    }
+
+    private func startPolling(_ s: ELM327Session) {
+        let sup = supportedPIDs
+        pollTask = Task { [weak self] in
+            let fatal = await TelemetryService.shared.poll(
+                session: s,
+                supported: sup,
+                onSample: { [weak self] pid, value, _ in
+                    self?.handleSample(pid: pid, value: value)
+                },
+                onCycle: { [weak self] dt in
+                    guard let self else { return }
+                    let hz = 1.0 / max(dt, 0.001)
+                    self.rateHz = self.rateHz == 0 ? hz : (self.rateHz * 0.8 + hz * 0.2)
+                    self.linkLatency = s.lastLatency
+                },
+                onVendor: { [weak self] snap in
+                    self?.applyVendor(snap)
+                }
+            )
+            if let fatal, !Task.isCancelled {
+                self?.failSession(fatal)
+            }
+        }
+    }
+
+    /// 把 UDS 读到的厂商信号映射到 UI 已有字段。
+    /// - 车外温度 / 燃油液位：本车不支持标准 PID 0146/012F，用 UDS DID 值填入对应 samples 槽位，
+    ///   UI 现有的 `telemetry.value(0x46/0x2F)` 无需改动即可显示真值。
+    /// - SOC / 挡位 / 纯电续航：写入 vendor（VendorSignals），UI 直接消费。
+    /// - 未读到的字段保持 nil，UI 继续显示「—」，不造假。
+    private func applyVendor(_ snap: VendorTelemetryService.Snapshot) {
+        let now = Date()
+        if let ambient = snap.ambientC {
+            telemetry.samples[0x46] = Sample(value: ambient, time: now)
+        }
+        if let fuel = snap.fuelPct {
+            telemetry.samples[0x2F] = Sample(value: fuel, time: now)
+        }
+        var v = vendor
+        v.hvSoc = snap.hvSoc
+        v.gearPosition = snap.gear
+        v.elecRange = snap.evRangeKm
+        vendor = v
+    }
+
+    private func handleSample(pid: UInt8, value: Double) {
+        let now = Date()
+        telemetry.samples[pid] = Sample(value: value, time: now)
+        if pid == 0x0D {
+            if let last = lastTripTime {
+                let dt = now.timeIntervalSince(last)
+                if dt > 0, dt < 2.0 {
+                    telemetry.tripKm += (value + lastTripSpeed) / 2.0 / 3600.0 * dt
+                    telemetry.tripSeconds += dt
+                }
+            }
+            lastTripTime = now
+            lastTripSpeed = value
+        }
+    }
+
+    private func failSession(_ error: Error) {
+        let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        stopPolling()
+        session?.invalidate()
+        session = nil
+        if !isMock { ble.disconnect() }
+        sim?.stop()
+        sim = nil
+        isMock = false
+        mode = .failed(msg)
+        lastError = msg
+        linkLatency = nil
+    }
+
+    private func handleUnexpectedDisconnect() {
+        guard mode == .real else { return }
+        stopPolling()
+        session?.invalidate()
+        session = nil
+        mode = .failed("适配器连接已断开")
+        lastError = "适配器连接已断开"
+        linkLatency = nil
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        vendorTask?.cancel()
+        vendorTask = nil
+    }
+
+    private func teardownLink() {
+        session?.invalidate()
+        session = nil
+        if let s = sim { s.stop() }
+        sim = nil
+        if ble.isConnected { ble.disconnect() }
+    }
+
+    // MARK: - 诊断探测（Probe）
+
+    /// 暂停轮询并把会话交给探测页独占。返回 nil 表示当前不是真实连接或已在探测中。
+    func beginProbe() async -> ELM327Session? {
+        guard mode == .real, let s = session, !probePaused else { return nil }
+        probePaused = true
+        pollTask?.cancel()
+        await pollTask?.value
+        pollTask = nil
+        guard mode == .real, session === s else {
+            probePaused = false
+            return nil
+        }
+        return s
+    }
+
+    /// 探测页关闭后恢复轮询。
+    func endProbe() {
+        guard probePaused else { return }
+        probePaused = false
+        guard mode == .real, let s = session, pollTask == nil else { return }
+        startPolling(s)
+    }
+}

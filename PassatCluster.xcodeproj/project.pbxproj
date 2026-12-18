@@ -1,0 +1,415 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B1B9257BBEA314E3223A0E49 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99DA3169B14AE0C1D5E8E284 /* AppModel.swift */; };
+		B064D0ABE6F55ADFBB539273 /* PassatClusterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C741797FE659C120D40FEF18 /* PassatClusterApp.swift */; };
+		2F3CCB17876C5D4828C866E4 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A01F56928DFCE630027E76A /* RootView.swift */; };
+		6378AAA8EC17A48EA3B77CFB /* DeviceStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83F281E88F2D6A3B2A3858FB /* DeviceStatus.swift */; };
+		9DBC9A8D4C4F1B4DE8B18A1A /* NowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCC0EECF75D8E5C90F3D7C8 /* NowPlaying.swift */; };
+		D9E5CBC293DBE79324BEC75B /* VehicleState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575BA126E2D7837DC6F8F36D /* VehicleState.swift */; };
+		5D6A66E1B0A5E715FA819324 /* BLEOBDTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAFCC24360B1EC2E7494C5D /* BLEOBDTransport.swift */; };
+		CCE8B4CA54D453845E1ED3EC /* ELM327Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC2268416E1883FEBBD16AD /* ELM327Parser.swift */; };
+		8096D8EF38EAB7BAB0D5A9D2 /* ELM327Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A15DE7F5343C3073DC8ECEF /* ELM327Session.swift */; };
+		BA1743E7FF22D2E5B0A4EA4E /* OBDTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C73A929F54737058ED029221 /* OBDTransport.swift */; };
+		0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */; };
+		633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */; };
+		4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */; };
+		8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534C3BF250117E74CC6A2E97 /* ProbeController.swift */; };
+		2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0468239E24E9FA1304B46B1 /* AccRoadView.swift */; };
+		65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */; };
+		8E533EFF042B41FB6B0B3098 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9D46BD25DA402CF70EE730 /* DashboardView.swift */; };
+		ABEF6588B68AF2873470BAAB /* MediaCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA6C9895543A1067B192925 /* MediaCard.swift */; };
+		F146D112AD9603331785F2F0 /* ProbeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695496917ADBBBA31E4D3D0A /* ProbeView.swift */; };
+		954E222439C4494041EF241F /* TachometerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97083786AEFB662795AD46E /* TachometerView.swift */; };
+		46EC0F030DEA0C5F3B3C16EE /* TelltaleStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */; };
+		154723C9671E9EC387DFA2B2 /* TopBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B843A9AD48C8BF60E558F6A /* TopBarView.swift */; };
+		313A5F1EF0FE01CB91BDD4FB /* VWLogoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBBC6771EA1A930A7D0734A8 /* VWLogoView.swift */; };
+		B3EBF17DF3A5931FC6F7E344 /* ClusterTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D130E16324921E4DE183D33 /* ClusterTheme.swift */; };
+		13280B20B30FA728B5E37904 /* DialPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79682BEEAE9CD6A6A0B838EC /* DialPalette.swift */; };
+		A74D3F0F546C24E1AD1BFE96 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8D7172619DB15AD08404D409 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		84337AD8D27FCD69AF2C4FC2 /* PassatCluster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PassatCluster.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		99DA3169B14AE0C1D5E8E284 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		C741797FE659C120D40FEF18 /* PassatClusterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassatClusterApp.swift; sourceTree = "<group>"; };
+		6A01F56928DFCE630027E76A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		83F281E88F2D6A3B2A3858FB /* DeviceStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStatus.swift; sourceTree = "<group>"; };
+		BCCC0EECF75D8E5C90F3D7C8 /* NowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlaying.swift; sourceTree = "<group>"; };
+		575BA126E2D7837DC6F8F36D /* VehicleState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleState.swift; sourceTree = "<group>"; };
+		1BAFCC24360B1EC2E7494C5D /* BLEOBDTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEOBDTransport.swift; sourceTree = "<group>"; };
+		5EC2268416E1883FEBBD16AD /* ELM327Parser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ELM327Parser.swift; sourceTree = "<group>"; };
+		4A15DE7F5343C3073DC8ECEF /* ELM327Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ELM327Session.swift; sourceTree = "<group>"; };
+		C73A929F54737058ED029221 /* OBDTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OBDTransport.swift; sourceTree = "<group>"; };
+		1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PIDCatalog.swift; sourceTree = "<group>"; };
+		8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedTransport.swift; sourceTree = "<group>"; };
+		1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryService.swift; sourceTree = "<group>"; };
+		534C3BF250117E74CC6A2E97 /* ProbeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeController.swift; sourceTree = "<group>"; };
+		A0468239E24E9FA1304B46B1 /* AccRoadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccRoadView.swift; sourceTree = "<group>"; };
+		E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectSheet.swift; sourceTree = "<group>"; };
+		DF9D46BD25DA402CF70EE730 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		9DA6C9895543A1067B192925 /* MediaCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCard.swift; sourceTree = "<group>"; };
+		695496917ADBBBA31E4D3D0A /* ProbeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeView.swift; sourceTree = "<group>"; };
+		C97083786AEFB662795AD46E /* TachometerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TachometerView.swift; sourceTree = "<group>"; };
+		F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelltaleStrip.swift; sourceTree = "<group>"; };
+		4B843A9AD48C8BF60E558F6A /* TopBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopBarView.swift; sourceTree = "<group>"; };
+		CBBC6771EA1A930A7D0734A8 /* VWLogoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VWLogoView.swift; sourceTree = "<group>"; };
+		8D130E16324921E4DE183D33 /* ClusterTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClusterTheme.swift; sourceTree = "<group>"; };
+		79682BEEAE9CD6A6A0B838EC /* DialPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialPalette.swift; sourceTree = "<group>"; };
+		8D7172619DB15AD08404D409 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E17880A312A4AE0F1F118119 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		424153ED3CD079DB4DB459AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		518DA81DB9B99529C0C0AEBE = {
+			isa = PBXGroup;
+			children = (
+				B2A206632B28725622E9D1A1 /* PassatCluster */,
+				547D009064F7C3F13BEF3460 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B2A206632B28725622E9D1A1 /* PassatCluster */ = {
+			isa = PBXGroup;
+			children = (
+				D1D0524B025E57AFFF263442 /* App */,
+				A1C86A29E589D48EC70B6A32 /* Models */,
+				ADCBB2C55F5A6EA9F0F53D87 /* OBD */,
+				B5F0609ADF871B0E9275371B /* Probe */,
+				C71E237AED0167A15E00637D /* UI */,
+				30E55226AA05E8C3B80D9DCF /* Theme */,
+				887A6F90336FF23D95C3914B /* Resources */,
+			);
+			path = PassatCluster;
+			sourceTree = "<group>";
+		};
+		D1D0524B025E57AFFF263442 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				99DA3169B14AE0C1D5E8E284 /* AppModel.swift */,
+				C741797FE659C120D40FEF18 /* PassatClusterApp.swift */,
+				6A01F56928DFCE630027E76A /* RootView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A1C86A29E589D48EC70B6A32 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				83F281E88F2D6A3B2A3858FB /* DeviceStatus.swift */,
+				BCCC0EECF75D8E5C90F3D7C8 /* NowPlaying.swift */,
+				575BA126E2D7837DC6F8F36D /* VehicleState.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		ADCBB2C55F5A6EA9F0F53D87 /* OBD */ = {
+			isa = PBXGroup;
+			children = (
+				1BAFCC24360B1EC2E7494C5D /* BLEOBDTransport.swift */,
+				5EC2268416E1883FEBBD16AD /* ELM327Parser.swift */,
+				4A15DE7F5343C3073DC8ECEF /* ELM327Session.swift */,
+				C73A929F54737058ED029221 /* OBDTransport.swift */,
+				1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */,
+				8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */,
+				1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */,
+			);
+			path = OBD;
+			sourceTree = "<group>";
+		};
+		B5F0609ADF871B0E9275371B /* Probe */ = {
+			isa = PBXGroup;
+			children = (
+				534C3BF250117E74CC6A2E97 /* ProbeController.swift */,
+			);
+			path = Probe;
+			sourceTree = "<group>";
+		};
+		C71E237AED0167A15E00637D /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				A0468239E24E9FA1304B46B1 /* AccRoadView.swift */,
+				E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */,
+				DF9D46BD25DA402CF70EE730 /* DashboardView.swift */,
+				9DA6C9895543A1067B192925 /* MediaCard.swift */,
+				695496917ADBBBA31E4D3D0A /* ProbeView.swift */,
+				C97083786AEFB662795AD46E /* TachometerView.swift */,
+				F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */,
+				4B843A9AD48C8BF60E558F6A /* TopBarView.swift */,
+				CBBC6771EA1A930A7D0734A8 /* VWLogoView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		30E55226AA05E8C3B80D9DCF /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				8D130E16324921E4DE183D33 /* ClusterTheme.swift */,
+				79682BEEAE9CD6A6A0B838EC /* DialPalette.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		887A6F90336FF23D95C3914B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				8D7172619DB15AD08404D409 /* Assets.xcassets */,
+				E17880A312A4AE0F1F118119 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		547D009064F7C3F13BEF3460 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				84337AD8D27FCD69AF2C4FC2 /* PassatCluster.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* PassatCluster */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F2F62AAE534BA46EC59716F3 /* Build configuration list for PBXNativeTarget "PassatCluster" */;
+			buildPhases = (
+				7A70D71C385290AF96BF1031 /* Sources */,
+				424153ED3CD079DB4DB459AF /* Frameworks */,
+				285BB1C1430063331E9F5DD0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PassatCluster;
+			productName = PassatCluster;
+			productReference = 84337AD8D27FCD69AF2C4FC2 /* PassatCluster.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					42AEFBAE01D2DFD981F7DA7D = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 7EF2517A8FE63F4681EC5EEA /* Build configuration list for PBXProject "PassatCluster" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+				Base,
+			);
+			mainGroup = 518DA81DB9B99529C0C0AEBE;
+			productRefGroup = 547D009064F7C3F13BEF3460 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* PassatCluster */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		285BB1C1430063331E9F5DD0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A74D3F0F546C24E1AD1BFE96 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7A70D71C385290AF96BF1031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1B9257BBEA314E3223A0E49 /* AppModel.swift in Sources */,
+				B064D0ABE6F55ADFBB539273 /* PassatClusterApp.swift in Sources */,
+				2F3CCB17876C5D4828C866E4 /* RootView.swift in Sources */,
+				6378AAA8EC17A48EA3B77CFB /* DeviceStatus.swift in Sources */,
+				9DBC9A8D4C4F1B4DE8B18A1A /* NowPlaying.swift in Sources */,
+				D9E5CBC293DBE79324BEC75B /* VehicleState.swift in Sources */,
+				5D6A66E1B0A5E715FA819324 /* BLEOBDTransport.swift in Sources */,
+				CCE8B4CA54D453845E1ED3EC /* ELM327Parser.swift in Sources */,
+				8096D8EF38EAB7BAB0D5A9D2 /* ELM327Session.swift in Sources */,
+				BA1743E7FF22D2E5B0A4EA4E /* OBDTransport.swift in Sources */,
+				0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */,
+				633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */,
+				4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */,
+				8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */,
+				2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */,
+				65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */,
+				8E533EFF042B41FB6B0B3098 /* DashboardView.swift in Sources */,
+				ABEF6588B68AF2873470BAAB /* MediaCard.swift in Sources */,
+				F146D112AD9603331785F2F0 /* ProbeView.swift in Sources */,
+				954E222439C4494041EF241F /* TachometerView.swift in Sources */,
+				46EC0F030DEA0C5F3B3C16EE /* TelltaleStrip.swift in Sources */,
+				154723C9671E9EC387DFA2B2 /* TopBarView.swift in Sources */,
+				313A5F1EF0FE01CB91BDD4FB /* VWLogoView.swift in Sources */,
+				B3EBF17DF3A5931FC6F7E344 /* ClusterTheme.swift in Sources */,
+				13280B20B30FA728B5E37904 /* DialPalette.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		969595A508627F35A110362C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		4C95F91A6D5CD87BB5DB8FDD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A3FD2624D90AA76C1E18FB70 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassatCluster/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dingpan.passatcluster;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CB4CAEBFF1A865FD02635BC0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassatCluster/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dingpan.passatcluster;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7EF2517A8FE63F4681EC5EEA /* Build configuration list for PBXProject "PassatCluster" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				969595A508627F35A110362C /* Debug */,
+				4C95F91A6D5CD87BB5DB8FDD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F2F62AAE534BA46EC59716F3 /* Build configuration list for PBXNativeTarget "PassatCluster" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3FD2624D90AA76C1E18FB70 /* Debug */,
+				CB4CAEBFF1A865FD02635BC0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

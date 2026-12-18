@@ -1,0 +1,266 @@
+import SwiftUI
+
+/// 主仪表盘（横屏，基准 1132×520）。v3 布局：
+/// - 正中：转速表 + 车速/挡位（绝对居中；配色每日随机，轻点圆盘手动换下一个；底部大众标）
+/// - 圆盘上方两侧：转向灯箭头（仅亮起时显示）
+/// - 顶部三区（统一字号）：左=日期 / 手机电量 / 车外温度，中=时间，右=蓝牙信号强度
+/// - 左中：媒体卡（正方形 0.523h，居于左边界与圆盘正中；封面 → 歌名 → 歌手 → 歌词；默认占位 简单爱 / 周杰伦 / 说不上为什么）
+/// - 右中：ACC 示意动画（正方形 0.523h，居于圆盘与右边界正中；FSD 彩虹路，ACC 激活时点亮，无车道居中）
+/// - 表盘下方：细发光分割线（向上发散、跟随主题色、两端渐隐）
+/// - 底栏三区（统一字号）：左=灯光/警示图标（只显示已触发的），中=电量条+油量条，右=总里程
+/// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接面板**
+struct DashboardView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if w >= h {
+                    landscape(w: w, h: h)
+                } else {
+                    portraitHint
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private var portraitHint: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "rotate.right")
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(ClusterTheme.green)
+            Text("请横屏使用")
+                .font(ClusterTheme.rounded(20, .bold))
+                .foregroundStyle(.white)
+            Text("仪表盘为横屏布局")
+                .font(ClusterTheme.rounded(13, .medium))
+                .foregroundStyle(ClusterTheme.textDim)
+        }
+    }
+
+    private func landscape(w: CGFloat, h: CGFloat) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+            let now = timeline.date
+            let d = min(h * 0.84, w * 0.40) * 0.9
+            // 两侧卡片：正方形（宽=高=0.523h≈272），分别居于「左边界—圆盘」与「圆盘—右边界」正中
+            let cardSide = h * 0.523
+            let cardX = (w * 0.5 - d * 0.5) * 0.5
+            let v = model.vendor
+            let palette = model.palette(for: now)
+
+            let speed = model.telemetry.value(0x0D, fresh: 1.8, now: now).map { Int($0.rounded()) }
+            let rpm = model.telemetry.value(0x0C, fresh: 2.2, now: now)
+            let fuel = model.telemetry.value(0x2F, fresh: 9.0, now: now)
+            let ambient = model.telemetry.value(0x46, fresh: 20.0, now: now)
+            let odo = model.telemetry.value(0xA6, fresh: 20.0, now: now)
+
+            ZStack {
+                // 背景：中心偏主题色的极淡光
+                RadialGradient(colors: [palette.plateCore.opacity(0.16), Color.black],
+                               center: .center, startRadius: 0, endRadius: max(w, h) * 0.62)
+                    .ignoresSafeArea()
+
+                // 中央转速表（绝对居中；轻点圆盘切换当日配色；底部大众标）
+                TachometerView(rpm: rpm, speed: speed, gear: v.displayGear, autoHold: v.autoHold == true, palette: palette)
+                    .frame(width: d, height: d)
+                    .position(x: w * 0.5, y: h * 0.5)
+                    .contentShape(Circle())
+                    .onTapGesture { model.cyclePalette(for: now) }
+                    // 底部连接/状态条已移除：长按圆盘 0.6s 打开连接面板（探测台在面板内进入）
+                    .onLongPressGesture(minimumDuration: 0.6) { model.showConnectSheet = true }
+
+                // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
+                TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient, palette: palette)
+                    .frame(width: w * 0.958, height: h * 0.081)
+                    .position(x: w * 0.5, y: h * 0.066)
+
+                // 左中：媒体卡（正方形，居于左边界与圆盘正中；无在播时显示默认占位：简单爱 / 周杰伦 / 说不上为什么）
+                MediaCard(info: model.nowPlaying, palette: palette)
+                    .frame(width: cardSide, height: cardSide)
+                    .position(x: cardX, y: h * 0.5)
+
+                // 右中：ACC 示意动画（正方形，居于圆盘与右边界正中，与左侧媒体卡左右对称；无状态文字）
+                AccRoadView(acc: v.acc, setSpeed: v.accSetSpeed, gap: v.accGapLevel, palette: palette)
+                    .frame(width: cardSide, height: cardSide)
+                    .position(x: w - cardX, y: h * 0.5)
+
+                // 表盘下方：细发光分割线（向上发散、跟随主题色、两端渐隐）
+                GlowDivider()
+                    .frame(width: w * 0.894, height: 2)
+                    .position(x: w * 0.5, y: h * 0.889)
+
+                // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
+                BottomStats(items: telltales,
+                            fuelLevel: fuel,
+                            hvSoc: v.hvSoc,
+                            elecRange: v.elecRange,
+                            odoKm: odo)
+                    .frame(width: w * 0.958, height: h * 0.090)
+                    .position(x: w * 0.5, y: h * 0.914)
+            }
+            .frame(width: w, height: h)
+        }
+    }
+
+    /// 指示灯装配：**只把“已触发”的灯放进数组**（未触发 / 未接入都不出现在界面）。
+    /// 仅保留标准 OBD 可得两项：故障灯（PID 01）、冷却液高温（PID 05，≥105°C）。
+    /// 转向灯 / 灯光 / 胎压 / 安全带 / 车门 / 手刹 / 双闪等厂商信号经实车验证 OBD 口不可得，
+    /// 已从 UI 与数据模型移除；ACC 卡与音乐卡作为装饰保留（不显示状态真假）。
+    private var telltales: [Telltale] {
+        let t = model.telemetry
+        var list: [Telltale] = []
+
+        if t.milOn == true {
+            let n = t.dtcCount ?? 0
+            list.append(Telltale(key: "mil", text: n > 0 ? "故障 \(n)" : "故障灯", color: ClusterTheme.amber))
+        }
+        if let c = t.coolant, c >= 105 {
+            list.append(Telltale(key: "coolant", text: "水温 \(Int(c.rounded()))°C", color: ClusterTheme.red))
+        }
+        return list
+    }
+}
+
+// MARK: - 表盘下方发光分割线：细线 + 向上发散辉光（跟随主题色）+ 两端渐隐
+
+struct GlowDivider: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+            let rim = model.palette(for: timeline.date).rim
+            let halo = model.palette(for: timeline.date).halo
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                ZStack(alignment: .bottom) {
+                    // 向上发散的辉光
+                    LinearGradient(colors: [halo.opacity(0.55), halo.opacity(0)],
+                                   startPoint: .bottom, endPoint: .top)
+                        .frame(height: h * 8)
+                        .blur(radius: h * 2)
+                    // 线本体：两端渐隐、中心亮
+                    LinearGradient(stops: [
+                        .init(color: rim.opacity(0), location: 0),
+                        .init(color: rim.opacity(0.55), location: 0.14),
+                        .init(color: rim, location: 0.5),
+                        .init(color: rim.opacity(0.55), location: 0.86),
+                        .init(color: rim.opacity(0), location: 1)
+                    ], startPoint: .leading, endPoint: .trailing)
+                        .frame(height: max(1, h * 0.10))
+                        .shadow(color: halo.opacity(0.9), radius: h * 2)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程（统一字号）
+
+struct BottomStats: View {
+    let items: [Telltale]
+    let odoKm: Double?
+    let fuelLevel: Double?
+    let hvSoc: Double?
+    let elecRange: Double?
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            let W = geo.size.width
+            // 字号 24px（原 15×1.6）：按放大后底栏高度(≈47)反算系数 0.51
+            let fs = max(14, h * 0.51)
+            // 两框等宽、关于屏幕中线镜像对称：电量框在绿线(中线)左侧，油量框在右侧
+            // 框宽缩短为上一版 80%（0.205→0.164），内部间距/条宽按同比例收紧
+            let chipW = W * 0.164
+            let gap = fs * 0.62
+            ZStack {
+                // 左：指示灯（只显示已触发的，贴左边界）
+                TelltaleArea(items: items)
+                    .frame(width: W * 0.318, height: h)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+
+                // 右：总里程（贴右边界）
+                Text(odoKm.map { Self.km($0) } ?? "—")
+                    .font(ClusterTheme.rounded(fs, .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .frame(width: W * 0.207, alignment: .trailing)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+
+                // 中：等宽两框，以中线为中心对称分布（中线落在两框间隙正中）
+                HStack(spacing: gap) {
+                    energyChip(value: hvSoc.map { Int($0.rounded()) },
+                               tail: elecRange.map { "\(Int($0.rounded())) Km" },
+                               tint: ClusterTheme.green, fs: fs)
+                        .frame(width: chipW)
+                    energyChip(value: fuelLevel.map { Int($0.rounded()) },
+                               tail: nil,
+                               tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs)
+                        .frame(width: chipW)
+                }
+                .position(x: W / 2, y: h / 2)
+            }
+        }
+        .lineLimit(1)
+    }
+
+    /// 一条电量/油量：数值(800) + 渐变条（10% 槽底）+ 尾缀占位；玻璃渐变底 + 内高光 + 主题色淡辉光（明显且高级）
+    private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat) -> some View {
+        // 电量/油量文字 80%（布局/条宽/间距不变，保持两框镜像等宽）
+        let textFs = fs * 0.8
+        HStack(spacing: fs * 0.22) {
+            Text(value.map { "\($0)%" } ?? "—")
+                .font(ClusterTheme.rounded(textFs, .heavy))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .fixedSize()
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.10))
+                if let v = value {
+                    GeometryReader { g in
+                        Capsule()
+                            .fill(LinearGradient(colors: [tint.opacity(0.45), tint],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: g.size.width * CGFloat(min(max(v, 0), 100)) / 100.0)
+                    }
+                }
+            }
+            .frame(width: fs * 2.0, height: fs * 0.5)
+            if let tail {
+                Text(tail)
+                    .font(ClusterTheme.rounded(textFs, .heavy))
+                    .foregroundStyle(ClusterTheme.green)
+                    .fixedSize()
+            } else {
+                Color.clear.frame(width: fs * 2.6) // 与续航文字等宽的占位，保证两框内部结构镜像对称
+            }
+        }
+        .padding(.horizontal, fs * 0.42)
+        .padding(.vertical, fs * 0.25)
+        .background(
+            LinearGradient(colors: [Color.white.opacity(0.11), Color.white.opacity(0.045), Color.black.opacity(0.28)],
+                           startPoint: .top, endPoint: .bottom)
+        )
+        .overlay(
+            Capsule().stroke(Color.white.opacity(0.28), lineWidth: 1)
+                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.6).padding(0.5))
+        )
+        .shadow(color: .black.opacity(0.42), radius: fs * 0.5, y: fs * 0.12)
+        .clipShape(Capsule())
+    }
+
+    static func km(_ v: Double) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        f.groupingSeparator = ","
+        let s = f.string(from: NSNumber(value: v)) ?? String(format: "%.0f", v)
+        return s + " km"
+    }
+}
+
