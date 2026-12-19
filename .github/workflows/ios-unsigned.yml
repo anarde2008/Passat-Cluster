@@ -63,3 +63,72 @@ jobs:
           name: PassatCluster-unsigned-ipa
           path: PassatCluster-unsigned.ipa
           if-no-files-found: error
+
+  # 真正的 iOS 模拟器预览：编译、安装、启动同一个 App 并截图。
+  # UI 修改先看这里的 artifact，不再要求用户反复签名覆盖安装。
+  simulator-preview:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select and boot iPhone simulator
+        id: simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          data=json.load(sys.stdin)
+          phones=[]
+          for runtime,devices in data.get("devices",{}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and d.get("name","").startswith("iPhone"):
+                      phones.append(d)
+          preferred=next((d for d in reversed(phones) if "Pro Max" in d["name"]), phones[-1])
+          print(preferred["udid"])
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          open -a Simulator
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build for iOS Simulator
+        run: |
+          set +e
+          xcodebuild \
+            -project PassatCluster.xcodeproj \
+            -scheme PassatCluster \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath sim-build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/simulator-build.log" | tail -n 120
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Simulator compiler errors"
+            grep -n "error:" "$RUNNER_TEMP/simulator-build.log" | head -n 40 | while IFS= read -r line; do
+              echo "::error title=xcodebuild::$line"
+            done
+            echo "::endgroup::"
+            exit "$status"
+          fi
+
+      - name: Launch App and capture dashboard
+        run: |
+          UDID="${{ steps.simulator.outputs.udid }}"
+          APP="sim-build/Build/Products/Debug-iphonesimulator/PassatCluster.app"
+          test -d "$APP"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.dingpan.passatcluster
+          # 等待 SwiftUI 首帧、TimelineView 和几何 preference 完成布局。
+          sleep 12
+          mkdir -p simulator-preview
+          xcrun simctl io "$UDID" screenshot simulator-preview/dashboard.png
+          ls -lh simulator-preview/dashboard.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PassatCluster-simulator-preview
+          path: simulator-preview/dashboard.png
+          if-no-files-found: error

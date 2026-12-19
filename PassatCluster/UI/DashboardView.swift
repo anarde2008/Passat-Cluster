@@ -11,6 +11,8 @@ import SwiftUI
 /// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接面板**
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
+    /// 两个能量胶囊在仪表盘坐标系中的真实顶边；用于把分割线精确放在表盘底与胶囊顶的正中间。
+    @State private var energyChipsTop: CGFloat?
 
     var body: some View {
         GeometryReader { geo in
@@ -46,6 +48,10 @@ struct DashboardView: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
             let now = timeline.date
             let d = min(h * 0.84, w * 0.40) * 0.9
+            let dialBottom = h * 0.5 + d * 0.5
+            // 胶囊先按真机确认的量下移；分割线随后使用胶囊的真实顶边计算中点。
+            let chipsDownwardShift = h * 0.040
+            let dividerY = (dialBottom + (energyChipsTop ?? h * 0.889)) * 0.5
             // 两侧卡片：正方形（宽=高=0.523h≈272），分别居于「左边界—圆盘」与「圆盘—右边界」正中
             let cardSide = h * 0.523
             let cardX = (w * 0.5 - d * 0.5) * 0.5
@@ -89,12 +95,11 @@ struct DashboardView: View {
                     .frame(width: cardSide, height: cardSide)
                     .position(x: w - cardX, y: h * 0.5)
 
-                // 表盘下方：细发光分割线（向上发散、跟随主题色、两端渐隐）
-                // 真机像素实测：0.889h 时线体压在两胶囊中上部（表盘底→线体 77px、线体→胶囊顶仅 6px），
-                // 与设计稿(线体紧贴表盘底、与胶囊留 ~8px)严重不符。上移到 0.845h 回到表盘下方。
+                // 分割线 =（圆形表盘最低点 + 两个能量胶囊最高点）÷ 2。
+                // 胶囊顶边由 BottomStats 通过 preference 回报，不再手写互相脱节的纵向比例。
                 GlowDivider()
                     .frame(width: w * 0.894, height: 2)
-                    .position(x: w * 0.5, y: h * 0.845)
+                    .position(x: w * 0.5, y: dividerY)
 
                 // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
                 BottomStats(items: telltales,
@@ -103,11 +108,13 @@ struct DashboardView: View {
                             hvSoc: v.hvSoc,
                             elecRange: v.elecRange)
                     .frame(width: w * 0.958, height: h * 0.090)
-                    // 中心对齐 HTML 基准：bottombar top=470 height=46 → center=493/520=0.948
-                    // 原 0.914 使底栏整体上移、两胶囊压在分割线上（真机截图确认）。
                     .position(x: w * 0.5, y: h * 0.948)
+                    // 真机确认：两个胶囊整体再下移一点；内部尺寸、间距与左右镜像关系保持不变。
+                    .offset(y: chipsDownwardShift)
             }
             .frame(width: w, height: h)
+            .coordinateSpace(name: "PassatDashboard")
+            .onPreferenceChange(EnergyChipsTopPreferenceKey.self) { energyChipsTop = $0 }
         }
     }
 
@@ -127,6 +134,16 @@ struct DashboardView: View {
             list.append(Telltale(key: "coolant", text: "水温 \(Int(c.rounded()))°C", color: ClusterTheme.red))
         }
         return list
+    }
+}
+
+// MARK: - 底栏几何测量
+
+private enum EnergyChipsTopPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        if let next = nextValue() { value = next }
     }
 }
 
@@ -208,6 +225,13 @@ struct BottomStats: View {
                                tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs)
                         .frame(width: chipW)
                 }
+                .background(
+                    GeometryReader { chipsGeo in
+                        Color.clear.preference(
+                            key: EnergyChipsTopPreferenceKey.self,
+                            value: chipsGeo.frame(in: .named("PassatDashboard")).minY)
+                    }
+                )
                 .position(x: W / 2, y: h / 2)
             }
         }
