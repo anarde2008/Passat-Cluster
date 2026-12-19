@@ -11,8 +11,9 @@ import SwiftUI
 /// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接面板**
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
-    /// 两个能量胶囊在仪表盘坐标系中的真实顶边；用于把分割线精确放在表盘底与胶囊顶的正中间。
-    @State private var energyChipsTop: CGFloat?
+    /// 两个能量胶囊自身的真实高度。底栏中胶囊始终垂直居中，因此可由底栏中心反推胶囊顶边，
+    /// 避免“分割线依赖胶囊顶、胶囊又依赖分割线”的布局回环。
+    @State private var energyChipHeight: CGFloat?
 
     var body: some View {
         GeometryReader { geo in
@@ -49,9 +50,16 @@ struct DashboardView: View {
             let now = timeline.date
             let d = min(h * 0.84, w * 0.40) * 0.9
             let dialBottom = h * 0.5 + d * 0.5
-            // 胶囊先按真机确认的量下移；分割线随后使用胶囊的真实顶边计算中点。
-            let chipsDownwardShift = h * 0.040
-            let dividerY = (dialBottom + (energyChipsTop ?? h * 0.889)) * 0.5
+            let bottomBarHeight = h * 0.090
+
+            // 联立两个几何条件：
+            // 1) dividerY =（表盘底 + 胶囊顶）÷ 2
+            // 2) 底栏中心 =（dividerY + 界面底部）÷ 2
+            // 胶囊在底栏内垂直居中，胶囊顶 = 底栏中心 - 胶囊高度 ÷ 2。
+            let chipH = energyChipHeight ?? bottomBarHeight * 0.74
+            let dividerY = (dialBottom * 2 + h - chipH) / 3
+            let bottomBarCenterY = (dividerY + h) * 0.5
+
             // 分割线容器容纳向上辉光，线体仍严格固定在容器几何中心（dividerY）。
             // 辉光高度相对上一版精确 ×4；表盘/卡片/胶囊在上层绘制，自动遮挡辉光。
             let dividerBand = max(88, h * 0.20)
@@ -110,14 +118,13 @@ struct DashboardView: View {
                             fuelLevel: fuel,
                             hvSoc: v.hvSoc,
                             elecRange: v.elecRange)
-                    .frame(width: w * 0.958, height: h * 0.090)
-                    .position(x: w * 0.5, y: h * 0.948)
-                    // 真机确认：两个胶囊整体再下移一点；内部尺寸、间距与左右镜像关系保持不变。
-                    .offset(y: chipsDownwardShift)
+                    .frame(width: w * 0.958, height: bottomBarHeight)
+                    // 底栏整体正中位于分割线与界面底部之间。
+                    .position(x: w * 0.5, y: bottomBarCenterY)
             }
             .frame(width: w, height: h)
             .coordinateSpace(name: "PassatDashboard")
-            .onPreferenceChange(EnergyChipsTopPreferenceKey.self) { energyChipsTop = $0 }
+            .onPreferenceChange(EnergyChipHeightPreferenceKey.self) { energyChipHeight = $0 }
         }
     }
 
@@ -142,7 +149,7 @@ struct DashboardView: View {
 
 // MARK: - 底栏几何测量
 
-private enum EnergyChipsTopPreferenceKey: PreferenceKey {
+private enum EnergyChipHeightPreferenceKey: PreferenceKey {
     static let defaultValue: CGFloat? = nil
 
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
@@ -261,8 +268,8 @@ struct BottomStats: View {
                 .background(
                     GeometryReader { chipsGeo in
                         Color.clear.preference(
-                            key: EnergyChipsTopPreferenceKey.self,
-                            value: chipsGeo.frame(in: .named("PassatDashboard")).minY)
+                            key: EnergyChipHeightPreferenceKey.self,
+                            value: chipsGeo.size.height)
                     }
                 )
                 .position(x: W / 2, y: h / 2)
