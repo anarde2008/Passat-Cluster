@@ -46,6 +46,47 @@ struct NowPlayingInfo: Equatable {
     }
 }
 
+/// MediaRemote C 回调的原始字典缓存。
+///
+/// 关键设计（崩溃修复）：C block 回调**只写入这个缓存**，不做任何 Swift 并发原语操作
+/// （不 resume continuation、不切 actor、不捕获 @MainActor 对象）。Swift 6 严格并发下，
+/// 从 GCD 主线程回调去 resume 一个 MainActor-isolated continuation 会触发 brk #1 trap
+/// ——真机 iPhone OS 27.3 启动闪退即由此引起。改成“回调写缓存 + 主线程轮询”后，
+/// block 是纯 C 兼容的最小闭包，彻底绕开跨 executor 的 continuation 陷阱。
+///
+/// 用静态单例 + 无捕获 block：block 不持有任何 Swift 对象，生命周期与并发安全都最简单。
+private final class NowPlayingRawCache: @unchecked Sendable {
+    static let shared = NowPlayingRawCache()
+
+    private let lock = NSLock()
+    private var raw: CFDictionary?
+    private var generation: UInt64 = 0
+
+    /// C 回调调用：写入原始字典，generation 自增用于判定“这一轮是否收到新回调”。
+    func store(_ dict: CFDictionary?) {
+        lock.lock()
+        raw = dict
+        generation &+= 1
+        lock.unlock()
+    }
+
+    var currentGeneration: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return generation
+    }
+
+    /// 主线程读取：仅当 generation 比基准新时，才把 CFDictionary 转成 Swift 字典。
+    /// 集合转换放在主线程完成，避免 block 内做桥接。
+    func take(after base: UInt64) -> (dict: [String: Any]?, updated: Bool) {
+        lock.lock()
+        let gen = generation
+        let value: [String: Any]? = gen > base ? (raw as? [String: Any]) : nil
+        lock.unlock()
+        return (value, gen > base)
+    }
+}
+
 /// 正在播放读取服务。
 ///
 /// 两条链路（按优先级）：
@@ -69,23 +110,14 @@ final class NowPlayingService {
 
     private let mrGetInfo: MRGetInfo?
     private let player = MPMusicPlayerController.systemMusicPlayer
-
-    /// iOS 26+ 的 MediaRemote 私有 API 回调签名变化，旧调用会触发
-    /// EXC_BREAKPOINT(SIGTRAP) 闪退（真机 iPhone OS 27.3 崩溃日志确认）。
-    /// 在这些版本上禁用该路径，音乐卡显示占位内容（用户确认可当装饰）。
-    private var mediaRemoteUsable: Bool {
-        guard mrGetInfo != nil else { return false }
-        return ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
-    }
+    private let rawCache = NowPlayingRawCache.shared
 
     private var lastKey = ""
     private var cachedArtwork: UIImage?
 
     init() {
         var fn: MRGetInfo?
-        // iOS 26+ 上该私有 API 会触发崩溃，连加载都跳过
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26,
-           let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
+        if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
            let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
             fn = unsafeBitCast(sym, to: MRGetInfo.self)
         }
@@ -93,49 +125,36 @@ final class NowPlayingService {
     }
 
     /// MediaRemote 是否可用（可用时无需申请媒体库权限）
-    var usesMediaRemote: Bool { mediaRemoteUsable }
+    var usesMediaRemote: Bool { mrGetInfo != nil }
 
-    /// iOS 26+ 音乐读取整体禁用（私有 API 会崩溃），音乐卡仅作装饰显示占位
-    var needsMediaLibraryPermission: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
-    }
+    /// 只有 MediaRemote 不可用时，才需要回退链路的媒体库权限
+    var needsMediaLibraryPermission: Bool { mrGetInfo == nil }
 
     func refresh() async -> NowPlayingInfo {
-        if mediaRemoteUsable {
-            let dict = await querySystemNowPlaying()
-            return parse(dict)
+        if let fn = mrGetInfo {
+            let base = rawCache.currentGeneration
+            // 无捕获 block：Swift 闭包不捕获任何 MainActor 对象，只调用静态单例写入。
+            // 这样 block 与 C 调用约定完全兼容，也不会触发 actor-isolation 检查。
+            fn(DispatchQueue.main) { dict in
+                NowPlayingRawCache.shared.store(dict)
+            }
+
+            // 主线程轮询等待回调（最多 ~240ms）。绝不在这里 resume continuation。
+            for _ in 0..<12 {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                let (value, updated) = rawCache.take(after: base)
+                guard updated else { continue }
+                // 回调已到达：有字典就解析；空字典表示当前无播放源，返回空走占位。
+                guard let dict = value else { return .empty }
+                return parse(dict)
+            }
         }
-        // iOS 26+ / MediaRemote 不可用：不触碰任何媒体 API，直接显示占位内容
-        guard needsMediaLibraryPermission else { return .empty }
         return refreshSystemMusic()
     }
 
-    // MARK: - MediaRemote
+    // MARK: - 解析
 
-    private func querySystemNowPlaying() async -> [String: Any]? {
-        guard let fn = mrGetInfo else { return nil }
-        return await withCheckedContinuation { (cont: CheckedContinuation<[String: Any]?, Never>) in
-            let lock = NSLock()
-            var finished = false
-            let finish: ([String: Any]?) -> Void = { value in
-                lock.lock()
-                if finished { lock.unlock(); return }
-                finished = true
-                lock.unlock()
-                cont.resume(returning: value)
-            }
-            fn(DispatchQueue.main) { info in
-                finish(info as? [String: Any])
-            }
-            // 回调异常时兜底，避免每秒刷新卡住
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                finish(nil)
-            }
-        }
-    }
-
-    private func parse(_ dict: [String: Any]?) -> NowPlayingInfo {
-        guard let dict else { return .empty }
+    private func parse(_ dict: [String: Any]) -> NowPlayingInfo {
         let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String) ?? ""
         guard !title.isEmpty else { return .empty }
 
