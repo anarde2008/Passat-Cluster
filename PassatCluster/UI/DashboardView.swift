@@ -163,10 +163,20 @@ struct GlowDivider: View {
                 let w = geo.size.width
                 let band = geo.size.height
                 ZStack {
-                    // 上半区辉光：底边贴线体中心，只向上发散、两端收光。
+                    // 上半区辉光：中心最高，沿两端平滑降到 0；底边贴线体中心，只向上发散。
                     LinearGradient(colors: [halo.opacity(0.52), halo.opacity(0)],
                                    startPoint: .bottom, endPoint: .top)
                         .frame(width: w, height: band * 0.46)
+                        .mask(
+                            GlowEnvelopeShape()
+                                .fill(LinearGradient(stops: [
+                                    .init(color: .black.opacity(0), location: 0),
+                                    .init(color: .black.opacity(0.65), location: 0.12),
+                                    .init(color: .black, location: 0.5),
+                                    .init(color: .black.opacity(0.65), location: 0.88),
+                                    .init(color: .black.opacity(0), location: 1)
+                                ], startPoint: .leading, endPoint: .trailing))
+                        )
                         .position(x: w * 0.5, y: band * 0.27)
                         .blur(radius: max(1.5, band * 0.055))
 
@@ -183,6 +193,24 @@ struct GlowDivider: View {
                 }
             }
         }
+    }
+}
+
+/// 辉光高度包络：两端高度为 0，中心达到最大高度，使用平滑贝塞尔曲线过渡。
+private struct GlowEnvelopeShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let bottom = rect.maxY
+        path.move(to: CGPoint(x: rect.minX, y: bottom))
+        path.addCurve(to: CGPoint(x: rect.midX, y: rect.minY),
+                      control1: CGPoint(x: rect.minX + rect.width * 0.28, y: bottom),
+                      control2: CGPoint(x: rect.midX - rect.width * 0.16, y: rect.minY))
+        path.addCurve(to: CGPoint(x: rect.maxX, y: bottom),
+                      control1: CGPoint(x: rect.midX + rect.width * 0.16, y: rect.minY),
+                      control2: CGPoint(x: rect.maxX - rect.width * 0.28, y: bottom))
+        path.addLine(to: CGPoint(x: rect.minX, y: bottom))
+        path.closeSubpath()
+        return path
     }
 }
 
