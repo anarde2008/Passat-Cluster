@@ -52,9 +52,9 @@ struct DashboardView: View {
             // 胶囊先按真机确认的量下移；分割线随后使用胶囊的真实顶边计算中点。
             let chipsDownwardShift = h * 0.040
             let dividerY = (dialBottom + (energyChipsTop ?? h * 0.889)) * 0.5
-            // 分割线容器必须容纳向上辉光，但线体固定在自己的几何中心。
-            // 旧实现容器仅高 2pt，内部 22pt 的 ZStack 向下溢出，导致线体比 dividerY 低约 20pt。
-            let dividerBand = max(22, h * 0.05)
+            // 分割线容器容纳向上辉光，线体仍严格固定在容器几何中心（dividerY）。
+            // 辉光高度相对上一版精确 ×4；表盘/卡片/胶囊在上层绘制，自动遮挡辉光。
+            let dividerBand = max(88, h * 0.20)
             // 两侧卡片：正方形（宽=高=0.523h≈272），分别居于「左边界—圆盘」与「圆盘—右边界」正中
             let cardSide = h * 0.523
             let cardX = (w * 0.5 - d * 0.5) * 0.5
@@ -72,6 +72,12 @@ struct DashboardView: View {
                 RadialGradient(colors: [palette.plateCore.opacity(0.16), Color.black],
                                center: .center, startRadius: 0, endRadius: max(w, h) * 0.62)
                     .ignoresSafeArea()
+
+                // 分割线 =（圆形表盘最低点 + 两个能量胶囊最高点）÷ 2。
+                // 放在表盘/卡片/胶囊下层：辉光向上延伸时会被这些元素自然遮挡，实现“遇到障碍物自动避让”。
+                GlowDivider()
+                    .frame(width: w * 0.894, height: dividerBand)
+                    .position(x: w * 0.5, y: dividerY)
 
                 // 中央转速表（绝对居中；轻点圆盘切换当日配色；底部大众标）
                 TachometerView(rpm: rpm, speed: speed, gear: v.displayGear, autoHold: v.autoHold == true, palette: palette)
@@ -97,12 +103,6 @@ struct DashboardView: View {
                 AccRoadView(acc: v.acc, setSpeed: v.accSetSpeed, gap: v.accGapLevel, palette: palette)
                     .frame(width: cardSide, height: cardSide)
                     .position(x: w - cardX, y: h * 0.5)
-
-                // 分割线 =（圆形表盘最低点 + 两个能量胶囊最高点）÷ 2。
-                // 胶囊顶边由 BottomStats 通过 preference 回报，不再手写互相脱节的纵向比例。
-                GlowDivider()
-                    .frame(width: w * 0.894, height: dividerBand)
-                    .position(x: w * 0.5, y: dividerY)
 
                 // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
                 BottomStats(items: telltales,
