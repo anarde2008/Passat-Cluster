@@ -67,10 +67,10 @@ struct DashboardView: View {
             let bottomBarHeight = h * 0.090
 
             // 底部分割线与状态栏位置：以「屏幕物理底」为基准硬定死。
-            // 注意 h 是安全区高度（已扣掉 home-indicator），直接用 h-40/h-20 会让距离多出一个安全区。
+            // 用屏幕真实高度作基准，避免 h 少算底部安全区导致距离凭空变大。
             let screenH = Self.physicalScreenHeight(fallback: h)
-            let dividerY = screenH - 40            // 分割线中心线：距屏幕物理底固定 40pt
-            let bottomBarCenterY = screenH - 20    // 状态栏整体中心：距屏幕物理底固定 20pt
+            let dividerY = screenH - 60            // 分割线中心线：距屏幕底固定 60
+            let bottomBarCenterY = screenH - 30    // 状态栏整体中心：距屏幕底固定 30
 
             // 分割线容器容纳向上辉光，线体仍严格固定在容器几何中心（dividerY）。
             // 辉光高度相对上一版精确 ×4；表盘/卡片/胶囊在上层绘制，自动遮挡辉光。
