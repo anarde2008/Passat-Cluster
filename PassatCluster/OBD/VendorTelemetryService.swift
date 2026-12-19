@@ -181,7 +181,7 @@ final class VendorTelemetryService {
     ]
     private func readSteering(_ index: Int, _ s: ELM327Session) async {
         let c = Self.steeringCandidates[index]
-        guard let d = await readSingle(c.tx, rx: c.rx, c.did, s), d.count >= 2 else { return }
+        guard let d = await readSingle(c.tx, c.rx, c.did, s), d.count >= 2 else { return }
         // 大端有符号 16bit，0.1°/bit（VAG Lenkradwinkel 通用标度）
         let raw = Int(d[0]) * 256 + Int(d[1])
         let signed = raw >= 0x8000 ? raw - 0x10000 : raw
