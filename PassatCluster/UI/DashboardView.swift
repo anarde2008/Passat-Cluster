@@ -11,9 +11,6 @@ import SwiftUI
 /// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接面板**
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
-    /// 两个能量胶囊自身的真实高度。底栏中胶囊始终垂直居中，因此可由底栏中心反推胶囊顶边，
-    /// 避免“分割线依赖胶囊顶、胶囊又依赖分割线”的布局回环。
-    @State private var energyChipHeight: CGFloat?
 
     var body: some View {
         GeometryReader { geo in
@@ -49,16 +46,11 @@ struct DashboardView: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
             let now = timeline.date
             let d = min(h * 0.84, w * 0.40) * 0.9
-            let dialBottom = h * 0.5 + d * 0.5
             let bottomBarHeight = h * 0.090
 
-            // 联立两个几何条件：
-            // 1) dividerY =（表盘底 + 胶囊顶）÷ 2
-            // 2) 底栏中心 =（dividerY + 界面底部）÷ 2
-            // 胶囊在底栏内垂直居中，胶囊顶 = 底栏中心 - 胶囊高度 ÷ 2。
-            let chipH = energyChipHeight ?? bottomBarHeight * 0.74
-            let dividerY = (dialBottom * 2 + h - chipH) / 3
-            let bottomBarCenterY = (dividerY + h) * 0.5
+            // 底部分割线与状态栏位置：以「距界面底部」为唯一基准，硬定死，不随表盘/胶囊尺寸联动。
+            let dividerY = h - 40                 // 分割线中心线：距底部固定 40pt
+            let bottomBarCenterY = h - 20         // 状态栏整体中心：距底部固定 20pt
 
             // 分割线容器容纳向上辉光，线体仍严格固定在容器几何中心（dividerY）。
             // 辉光高度相对上一版精确 ×4；表盘/卡片/胶囊在上层绘制，自动遮挡辉光。
@@ -81,7 +73,7 @@ struct DashboardView: View {
                                center: .center, startRadius: 0, endRadius: max(w, h) * 0.62)
                     .ignoresSafeArea()
 
-                // 分割线 =（圆形表盘最低点 + 两个能量胶囊最高点）÷ 2。
+                // 分割线：距界面底部固定 40pt（见 dividerY）。
                 // 放在表盘/卡片/胶囊下层：辉光向上延伸时会被这些元素自然遮挡，实现“遇到障碍物自动避让”。
                 GlowDivider()
                     .frame(width: w * 0.894, height: dividerBand)
@@ -124,7 +116,6 @@ struct DashboardView: View {
             }
             .frame(width: w, height: h)
             .coordinateSpace(name: "PassatDashboard")
-            .onPreferenceChange(EnergyChipHeightPreferenceKey.self) { energyChipHeight = $0 }
         }
     }
 
@@ -144,16 +135,6 @@ struct DashboardView: View {
             list.append(Telltale(key: "coolant", text: "水温 \(Int(c.rounded()))°C", color: ClusterTheme.red))
         }
         return list
-    }
-}
-
-// MARK: - 底栏几何测量
-
-private enum EnergyChipHeightPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        if let next = nextValue() { value = next }
     }
 }
 
@@ -265,13 +246,6 @@ struct BottomStats: View {
                                tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs)
                         .frame(width: chipW)
                 }
-                .background(
-                    GeometryReader { chipsGeo in
-                        Color.clear.preference(
-                            key: EnergyChipHeightPreferenceKey.self,
-                            value: chipsGeo.size.height)
-                    }
-                )
                 .position(x: W / 2, y: h / 2)
             }
         }
