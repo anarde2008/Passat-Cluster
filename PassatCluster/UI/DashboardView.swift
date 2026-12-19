@@ -111,7 +111,8 @@ struct DashboardView: View {
                 // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
                 // 整体下移 ≈12px（设计基准 520）：与 HTML 预览 top 10→22 同步，真机此前视觉偏高
                 TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient,
-                           steeringAngle: v.steeringAngle, palette: palette)
+                           steeringAngle: v.steeringAngle, palette: palette,
+                           onTimeDoubleTap: { model.startAutoConnectFlow() })
                     .frame(width: w * 0.958, height: h * 0.081)
                     .position(x: w * 0.5, y: h * 0.089)
 

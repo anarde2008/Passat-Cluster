@@ -74,12 +74,20 @@ final class AppModel: ObservableObject {
     private var lastTripTime: Date?
     private var lastTripSpeed: Double = 0
 
+    /// 双击时间触发的自动连接流程：扫描 → 发现 IOS-Vlink → 自动连接。
+    private var autoConnectTask: Task<Void, Never>?
+    private var autoConnectAttempted = false
+
     init() {
         ble.onUnexpectedDisconnect = { [weak self] in
             self?.handleUnexpectedDisconnect()
         }
         ble.$devices.sink { [weak self] list in
-            Task { @MainActor in self?.devices = list }
+            Task { @MainActor in
+                guard let self else { return }
+                self.devices = list
+                self.autoConnectIfFound(in: list)
+            }
         }.store(in: &cancellables)
         ble.$bleState.sink { [weak self] state in
             Task { @MainActor in self?.bleState = state }
@@ -165,6 +173,50 @@ final class AppModel: ObservableObject {
         isScanning = false
         scanTimeoutTask?.cancel()
         scanTimeoutTask = nil
+    }
+
+    // MARK: - 双击时间：自动扫描并连接 IOS-Vlink
+
+    /// 由顶栏时间双击触发：打开连接页 → 自动扫描 → 发现名为 IOS-Vlink 的适配器后自动连接。
+    /// 已连接真实适配器时直接打开连接页查看，不重复连接。
+    func startAutoConnectFlow() {
+        showProbe = false
+        showConnectSheet = true
+        if isRealMode {
+            // 已连着就只展示连接页，不做任何扫描/重连
+            autoConnectTask?.cancel()
+            autoConnectTask = nil
+            return
+        }
+        autoConnectAttempted = false
+        startScan()
+
+        // 超时保护：20 秒内没扫到就停止自动搜索，连接页保持打开供手动选择。
+        autoConnectTask?.cancel()
+        autoConnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.autoConnectTask = nil
+            if !self.autoConnectAttempted {
+                self.lastError = "没有发现名为 IOS-Vlink 的适配器，请确认已插好并通电"
+            }
+        }
+    }
+
+    /// 扫描设备列表变化时调用：发现名字含 "IOS-Vlink" 的设备即自动连接一次。
+    private func autoConnectIfFound(in list: [DiscoveredDevice]) {
+        guard autoConnectTask != nil, !autoConnectAttempted else { return }
+        guard let target = list.first(where: {
+            $0.name.localizedCaseInsensitiveContains("ios-vlink")
+        }) else { return }
+
+        autoConnectAttempted = true
+        autoConnectTask?.cancel()
+        autoConnectTask = nil
+        connect(to: target)
+        // 连接页无需停留：连接过程与结果都在仪表盘上体现。
+        showConnectSheet = false
     }
 
     // MARK: - 真实适配器连接

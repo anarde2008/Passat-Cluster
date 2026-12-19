@@ -13,6 +13,8 @@ struct TopBarView: View {
     let steeringAngle: Double?
     /// 圆盘每日配色：正中时间跟随表盘主题色（accent2 层）
     let palette: DialPalette
+    /// 双击正中时间 → 触发蓝牙扫描并自动连接 IOS-Vlink（由 DashboardView 注入）
+    let onTimeDoubleTap: () -> Void
 
     /// 字号 24px（原 15×1.6）：按放大后顶栏高度(≈42)反算系数 0.57；全栏数字/文字统一加粗 .heavy（=800）
     private func fs(_ h: CGFloat) -> CGFloat { max(14, h * 0.57) }
@@ -23,12 +25,6 @@ struct TopBarView: View {
             let size = fs(h)
             let base = ClusterTheme.rounded(size, .heavy)
             ZStack {
-                // ── 正中：时间（字号为其余项的 130%） ──
-                Text(ClusterTheme.timeFormatter.string(from: now))
-                    .font(ClusterTheme.rounded(size * 1.3, .heavy))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.accent2)
-
                 HStack(spacing: 0) {
                     // ── 左组：日期 / 手机电量 ──
                     HStack(spacing: size * 0.85) {
@@ -64,6 +60,15 @@ struct TopBarView: View {
                             .foregroundStyle(ambient == nil ? ClusterTheme.textDim : Color.white.opacity(0.96))
                     }
                 }
+
+                // ── 正中：时间（字号为其余项的 130%）──
+                // 置于最上层并加双击手势：连续点两下时间 → 打开蓝牙扫描并自动连接 IOS-Vlink。
+                Text(ClusterTheme.timeFormatter.string(from: now))
+                    .font(ClusterTheme.rounded(size * 1.3, .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.accent2)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { onTimeDoubleTap() }
             }
         }
         .lineLimit(1)
