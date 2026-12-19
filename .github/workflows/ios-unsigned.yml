@@ -137,22 +137,19 @@ jobs:
           path: simulator-preview/dashboard.png
           if-no-files-found: error
 
-      - name: Publish screenshot to public preview branch
+      - name: Publish screenshot as public JPEG
         run: |
+          set -eux
+          mkdir -p preview
+          sips -s format jpeg -s formatOptions 88 \
+            simulator-preview/dashboard.png \
+            --out preview/dashboard-latest.jpg
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin simulator-preview >/dev/null 2>&1; then
-            git fetch origin simulator-preview --depth=1
-            git checkout simulator-preview
-          else
-            git checkout -b simulator-preview
-          fi
-          mkdir -p preview
-          cp simulator-preview/dashboard.png preview/dashboard-latest.png
-          git add preview/dashboard-latest.png
+          git add preview/dashboard-latest.jpg
           if git diff --cached --quiet; then
             echo "Simulator screenshot unchanged"
             exit 0
           fi
           git commit -m "chore: update iOS simulator preview [skip ci]"
-          git push origin simulator-preview
+          git push origin main
