@@ -52,6 +52,9 @@ struct DashboardView: View {
             // 胶囊先按真机确认的量下移；分割线随后使用胶囊的真实顶边计算中点。
             let chipsDownwardShift = h * 0.040
             let dividerY = (dialBottom + (energyChipsTop ?? h * 0.889)) * 0.5
+            // 分割线容器必须容纳向上辉光，但线体固定在自己的几何中心。
+            // 旧实现容器仅高 2pt，内部 22pt 的 ZStack 向下溢出，导致线体比 dividerY 低约 20pt。
+            let dividerBand = max(22, h * 0.05)
             // 两侧卡片：正方形（宽=高=0.523h≈272），分别居于「左边界—圆盘」与「圆盘—右边界」正中
             let cardSide = h * 0.523
             let cardX = (w * 0.5 - d * 0.5) * 0.5
@@ -98,7 +101,7 @@ struct DashboardView: View {
                 // 分割线 =（圆形表盘最低点 + 两个能量胶囊最高点）÷ 2。
                 // 胶囊顶边由 BottomStats 通过 preference 回报，不再手写互相脱节的纵向比例。
                 GlowDivider()
-                    .frame(width: w * 0.894, height: 2)
+                    .frame(width: w * 0.894, height: dividerBand)
                     .position(x: w * 0.5, y: dividerY)
 
                 // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
@@ -158,14 +161,16 @@ struct GlowDivider: View {
             let halo = model.palette(for: timeline.date).halo
             GeometryReader { geo in
                 let w = geo.size.width
-                let h = geo.size.height
-                ZStack(alignment: .bottom) {
-                    // 向上发散的辉光（设计稿：辉光只向上铺、下方干净，不再吞掉胶囊）
-                    LinearGradient(colors: [halo.opacity(0.6), halo.opacity(0)],
+                let band = geo.size.height
+                ZStack {
+                    // 上半区辉光：底边贴线体中心，只向上发散、两端收光。
+                    LinearGradient(colors: [halo.opacity(0.52), halo.opacity(0)],
                                    startPoint: .bottom, endPoint: .top)
-                        .frame(height: h * 11)
-                        .blur(radius: h * 1.2)
-                    // 线本体：两端渐隐、中心亮；向下 shadow 收窄，避免辉光压到胶囊
+                        .frame(width: w, height: band * 0.46)
+                        .position(x: w * 0.5, y: band * 0.27)
+                        .blur(radius: max(1.5, band * 0.055))
+
+                    // 线本体：严格位于容器几何中心（即 dividerY），下方不加 shadow。
                     LinearGradient(stops: [
                         .init(color: rim.opacity(0), location: 0),
                         .init(color: rim.opacity(0.55), location: 0.14),
@@ -173,8 +178,8 @@ struct GlowDivider: View {
                         .init(color: rim.opacity(0.55), location: 0.86),
                         .init(color: rim.opacity(0), location: 1)
                     ], startPoint: .leading, endPoint: .trailing)
-                        .frame(height: max(1, h * 0.10))
-                        .shadow(color: halo.opacity(0.55), radius: h * 0.8)
+                        .frame(width: w, height: 1.5)
+                        .position(x: w * 0.5, y: band * 0.5)
                 }
             }
         }
