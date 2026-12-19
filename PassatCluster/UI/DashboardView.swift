@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 主仪表盘（横屏，基准 1132×520）。v3 布局：
 /// - 正中：转速表 + 车速/挡位（绝对居中；配色每日随机，轻点圆盘手动换下一个；底部大众标）
@@ -42,15 +43,34 @@ struct DashboardView: View {
         }
     }
 
+    /// 屏幕物理高度（pt，横屏下为短边）。
+    /// GeometryReader 的 h 排除了底部 home-indicator 安全区（iPhone Air 约 20pt），
+    /// 而底部分割线/状态栏要求相对「屏幕物理底」定位，因此必须以屏幕真实高度为基准，
+    /// 否则距离会凭空多出一个安全区高度（此前 40pt 实际显示成 60pt 的根因）。
+    private static func physicalScreenHeight(fallback h: CGFloat) -> CGFloat {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for win in ws.windows where win.isKeyWindow {
+                var sh = win.bounds.height
+                if sh > win.bounds.width { sh = win.bounds.width } // 取横屏短边
+                return sh
+            }
+        }
+        let s = UIScreen.main.bounds
+        return min(s.width, s.height) > 0 ? min(s.width, s.height) : h
+    }
+
     private func landscape(w: CGFloat, h: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
             let now = timeline.date
             let d = min(h * 0.84, w * 0.40) * 0.9
             let bottomBarHeight = h * 0.090
 
-            // 底部分割线与状态栏位置：以「距界面底部」为唯一基准，硬定死，不随表盘/胶囊尺寸联动。
-            let dividerY = h - 40                 // 分割线中心线：距底部固定 40pt
-            let bottomBarCenterY = h - 20         // 状态栏整体中心：距底部固定 20pt
+            // 底部分割线与状态栏位置：以「屏幕物理底」为基准硬定死。
+            // 注意 h 是安全区高度（已扣掉 home-indicator），直接用 h-40/h-20 会让距离多出一个安全区。
+            let screenH = Self.physicalScreenHeight(fallback: h)
+            let dividerY = screenH - 40            // 分割线中心线：距屏幕物理底固定 40pt
+            let bottomBarCenterY = screenH - 20    // 状态栏整体中心：距屏幕物理底固定 20pt
 
             // 分割线容器容纳向上辉光，线体仍严格固定在容器几何中心（dividerY）。
             // 辉光高度相对上一版精确 ×4；表盘/卡片/胶囊在上层绘制，自动遮挡辉光。
