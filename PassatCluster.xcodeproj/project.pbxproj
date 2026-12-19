@@ -20,6 +20,7 @@
 		0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */; };
 		633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */; };
 		4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */; };
+		AA00000000000000000000A2 /* VendorTelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A1 /* VendorTelemetryService.swift */; };
 		8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534C3BF250117E74CC6A2E97 /* ProbeController.swift */; };
 		2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0468239E24E9FA1304B46B1 /* AccRoadView.swift */; };
 		65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */; };
@@ -50,6 +51,7 @@
 		1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PIDCatalog.swift; sourceTree = "<group>"; };
 		8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedTransport.swift; sourceTree = "<group>"; };
 		1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryService.swift; sourceTree = "<group>"; };
+		AA00000000000000000000A1 /* VendorTelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VendorTelemetryService.swift; sourceTree = "<group>"; };
 		534C3BF250117E74CC6A2E97 /* ProbeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeController.swift; sourceTree = "<group>"; };
 		A0468239E24E9FA1304B46B1 /* AccRoadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccRoadView.swift; sourceTree = "<group>"; };
 		E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectSheet.swift; sourceTree = "<group>"; };
@@ -129,6 +131,7 @@
 				1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */,
 				8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */,
 				1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */,
+				AA00000000000000000000A1 /* VendorTelemetryService.swift */,
 			);
 			path = OBD;
 			sourceTree = "<group>";
@@ -266,6 +269,7 @@
 				0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */,
 				633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */,
 				4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */,
+				AA00000000000000000000A2 /* VendorTelemetryService.swift in Sources */,
 				8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */,
 				2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */,
 				65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */,

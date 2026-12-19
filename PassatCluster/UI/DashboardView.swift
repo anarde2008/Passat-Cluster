@@ -95,10 +95,10 @@ struct DashboardView: View {
 
                 // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
                 BottomStats(items: telltales,
+                            odoKm: odo,
                             fuelLevel: fuel,
                             hvSoc: v.hvSoc,
-                            elecRange: v.elecRange,
-                            odoKm: odo)
+                            elecRange: v.elecRange)
                     .frame(width: w * 0.958, height: h * 0.090)
                     .position(x: w * 0.5, y: h * 0.914)
             }

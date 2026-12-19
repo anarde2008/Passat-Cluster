@@ -287,16 +287,16 @@ final class AppModel: ObservableObject {
             let fatal = await TelemetryService.shared.poll(
                 session: s,
                 supported: sup,
-                onSample: { [weak self] pid, value, _ in
+                onSample: { [weak self] (pid: UInt8, value: Double, _: [UInt8]) in
                     self?.handleSample(pid: pid, value: value)
                 },
-                onCycle: { [weak self] dt in
+                onCycle: { [weak self] (dt: TimeInterval) in
                     guard let self else { return }
                     let hz = 1.0 / max(dt, 0.001)
                     self.rateHz = self.rateHz == 0 ? hz : (self.rateHz * 0.8 + hz * 0.2)
                     self.linkLatency = s.lastLatency
                 },
-                onVendor: { [weak self] snap in
+                onVendor: { [weak self] (snap: VendorTelemetryService.Snapshot) in
                     self?.applyVendor(snap)
                 }
             )

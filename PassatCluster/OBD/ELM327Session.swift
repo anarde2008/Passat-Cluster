@@ -53,7 +53,7 @@ final class ELM327Session {
             pending = nil
             timeoutTask?.cancel()
             timeoutTask = nil
-            cont.resume(returning: response)
+            cont.resume(returning: response ?? "")
         }
         // pending 为空时（例如超时后的迟到响应 / 残余提示符）：直接丢弃，避免污染下一条命令。
     }
