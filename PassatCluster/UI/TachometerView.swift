@@ -65,18 +65,22 @@ struct TachometerView: View {
                     .frame(width: s * 0.518, height: s * 0.518)
 
                 // 表盘底部：发光大众标 + 两侧发光横线（官方路径，位置/尺寸与预览一致）
+                // 用 ZStack 默认居中 + offsetY 定位，与 CenterDisc 同一坐标系。
+                // 旧版用 .position(x: geo.size.width*0.5) 在真机上整体偏左 ~0.088s（截图实测），
+                // 原因疑似 position 与外层 GeometryReader 提案尺寸口径不一致；改用居中对齐后
+                // x 由 ZStack 中心保证（与已验证居中的 CenterDisc 同源），只剩垂直 offset。
                 VWLogoView(palette: palette)
                     .frame(width: s * 0.0952, height: s * 0.0952)          // 0.119s × 80%
-                    .position(x: geo.size.width * 0.5, y: geo.size.height * 0.8298)
+                    .offset(y: s * (0.8298 - 0.5))
 
                 VWFlankLine(nearLeading: false, palette: palette)
                     .frame(width: s * 0.1514, height: max(1, s * 0.0032))
-                    .position(x: geo.size.width * 0.5 - s * (0.0476 + 0.0229 + 0.1514 / 2),
-                              y: geo.size.height * 0.8289)
+                    .offset(x: -s * (0.0476 + 0.0229 + 0.1514 / 2),
+                            y: s * (0.8289 - 0.5))
                 VWFlankLine(nearLeading: true, palette: palette)
                     .frame(width: s * 0.1514, height: max(1, s * 0.0032))
-                    .position(x: geo.size.width * 0.5 + s * (0.0476 + 0.0229 + 0.1514 / 2),
-                              y: geo.size.height * 0.8289)
+                    .offset(x: s * (0.0476 + 0.0229 + 0.1514 / 2),
+                            y: s * (0.8289 - 0.5))
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }

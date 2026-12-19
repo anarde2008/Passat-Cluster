@@ -100,7 +100,9 @@ struct DashboardView: View {
                             hvSoc: v.hvSoc,
                             elecRange: v.elecRange)
                     .frame(width: w * 0.958, height: h * 0.090)
-                    .position(x: w * 0.5, y: h * 0.914)
+                    // 中心对齐 HTML 基准：bottombar top=470 height=46 → center=493/520=0.948
+                    // 原 0.914 使底栏整体上移、两胶囊压在分割线上（真机截图确认）。
+                    .position(x: w * 0.5, y: h * 0.948)
             }
             .frame(width: w, height: h)
         }
