@@ -90,9 +90,11 @@ struct DashboardView: View {
                     .position(x: w - cardX, y: h * 0.5)
 
                 // 表盘下方：细发光分割线（向上发散、跟随主题色、两端渐隐）
+                // 真机像素实测：0.889h 时线体压在两胶囊中上部（表盘底→线体 77px、线体→胶囊顶仅 6px），
+                // 与设计稿(线体紧贴表盘底、与胶囊留 ~8px)严重不符。上移到 0.845h 回到表盘下方。
                 GlowDivider()
                     .frame(width: w * 0.894, height: 2)
-                    .position(x: w * 0.5, y: h * 0.889)
+                    .position(x: w * 0.5, y: h * 0.845)
 
                 // 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程 —— 字号放大 160%，容器同步增高
                 BottomStats(items: telltales,
@@ -141,12 +143,12 @@ struct GlowDivider: View {
                 let w = geo.size.width
                 let h = geo.size.height
                 ZStack(alignment: .bottom) {
-                    // 向上发散的辉光
-                    LinearGradient(colors: [halo.opacity(0.55), halo.opacity(0)],
+                    // 向上发散的辉光（设计稿：辉光只向上铺、下方干净，不再吞掉胶囊）
+                    LinearGradient(colors: [halo.opacity(0.6), halo.opacity(0)],
                                    startPoint: .bottom, endPoint: .top)
-                        .frame(height: h * 8)
-                        .blur(radius: h * 2)
-                    // 线本体：两端渐隐、中心亮
+                        .frame(height: h * 11)
+                        .blur(radius: h * 1.2)
+                    // 线本体：两端渐隐、中心亮；向下 shadow 收窄，避免辉光压到胶囊
                     LinearGradient(stops: [
                         .init(color: rim.opacity(0), location: 0),
                         .init(color: rim.opacity(0.55), location: 0.14),
@@ -155,7 +157,7 @@ struct GlowDivider: View {
                         .init(color: rim.opacity(0), location: 1)
                     ], startPoint: .leading, endPoint: .trailing)
                         .frame(height: max(1, h * 0.10))
-                        .shadow(color: halo.opacity(0.9), radius: h * 2)
+                        .shadow(color: halo.opacity(0.55), radius: h * 0.8)
                 }
             }
         }
