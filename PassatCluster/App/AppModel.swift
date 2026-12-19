@@ -127,7 +127,8 @@ final class AppModel: ObservableObject {
         UIDevice.current.isBatteryMonitoringEnabled = true
         phone = PhoneStatus.snapshot()
         // MediaRemote 可用时不需要媒体库权限；仅回退到系统「音乐」App 时才申请
-        if !nowPlayingService.usesMediaRemote {
+        // iOS 26+ 媒体读取整体禁用（私有 API 崩溃），连权限也不申请
+        if nowPlayingService.needsMediaLibraryPermission && !nowPlayingService.usesMediaRemote {
             MPMediaLibrary.requestAuthorization { _ in }
         }
         if phoneTask == nil {

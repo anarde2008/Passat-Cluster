@@ -70,12 +70,22 @@ final class NowPlayingService {
     private let mrGetInfo: MRGetInfo?
     private let player = MPMusicPlayerController.systemMusicPlayer
 
+    /// iOS 26+ 的 MediaRemote 私有 API 回调签名变化，旧调用会触发
+    /// EXC_BREAKPOINT(SIGTRAP) 闪退（真机 iPhone OS 27.3 崩溃日志确认）。
+    /// 在这些版本上禁用该路径，音乐卡显示占位内容（用户确认可当装饰）。
+    private var mediaRemoteUsable: Bool {
+        guard mrGetInfo != nil else { return false }
+        return ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
+    }
+
     private var lastKey = ""
     private var cachedArtwork: UIImage?
 
     init() {
         var fn: MRGetInfo?
-        if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
+        // iOS 26+ 上该私有 API 会触发崩溃，连加载都跳过
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26,
+           let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
            let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
             fn = unsafeBitCast(sym, to: MRGetInfo.self)
         }
@@ -83,13 +93,20 @@ final class NowPlayingService {
     }
 
     /// MediaRemote 是否可用（可用时无需申请媒体库权限）
-    var usesMediaRemote: Bool { mrGetInfo != nil }
+    var usesMediaRemote: Bool { mediaRemoteUsable }
+
+    /// iOS 26+ 音乐读取整体禁用（私有 API 会崩溃），音乐卡仅作装饰显示占位
+    var needsMediaLibraryPermission: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
+    }
 
     func refresh() async -> NowPlayingInfo {
-        if mrGetInfo != nil {
+        if mediaRemoteUsable {
             let dict = await querySystemNowPlaying()
             return parse(dict)
         }
+        // iOS 26+ / MediaRemote 不可用：不触碰任何媒体 API，直接显示占位内容
+        guard needsMediaLibraryPermission else { return .empty }
         return refreshSystemMusic()
     }
 
