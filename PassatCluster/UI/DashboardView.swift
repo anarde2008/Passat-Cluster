@@ -74,9 +74,10 @@ struct DashboardView: View {
                     .onLongPressGesture(minimumDuration: 0.6) { model.showConnectSheet = true }
 
                 // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
+                // 整体下移 ≈12px（设计基准 520）：与 HTML 预览 top 10→22 同步，真机此前视觉偏高
                 TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient, palette: palette)
                     .frame(width: w * 0.958, height: h * 0.081)
-                    .position(x: w * 0.5, y: h * 0.066)
+                    .position(x: w * 0.5, y: h * 0.089)
 
                 // 左中：媒体卡（正方形，居于左边界与圆盘正中；无在播时显示默认占位：简单爱 / 周杰伦 / 说不上为什么）
                 MediaCard(info: model.nowPlaying, palette: palette)
