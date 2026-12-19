@@ -20,13 +20,14 @@
 		0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */; };
 		633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */; };
 		4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */; };
-		AA00000000000000000000A2 /* VendorTelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A1 /* VendorTelemetryService.swift */; };
+		674F5557163E820CC591CA2E /* VendorTelemetryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CAAB7B19CBC42F8FFB3B289 /* VendorTelemetryService.swift */; };
 		8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534C3BF250117E74CC6A2E97 /* ProbeController.swift */; };
 		2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0468239E24E9FA1304B46B1 /* AccRoadView.swift */; };
 		65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */; };
 		8E533EFF042B41FB6B0B3098 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9D46BD25DA402CF70EE730 /* DashboardView.swift */; };
 		ABEF6588B68AF2873470BAAB /* MediaCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA6C9895543A1067B192925 /* MediaCard.swift */; };
 		F146D112AD9603331785F2F0 /* ProbeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695496917ADBBBA31E4D3D0A /* ProbeView.swift */; };
+		DB861E951341086E84DBE48A /* SteeringAngleIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2DE5CA4062D839F754C230 /* SteeringAngleIndicator.swift */; };
 		954E222439C4494041EF241F /* TachometerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97083786AEFB662795AD46E /* TachometerView.swift */; };
 		46EC0F030DEA0C5F3B3C16EE /* TelltaleStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */; };
 		154723C9671E9EC387DFA2B2 /* TopBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B843A9AD48C8BF60E558F6A /* TopBarView.swift */; };
@@ -51,13 +52,14 @@
 		1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PIDCatalog.swift; sourceTree = "<group>"; };
 		8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedTransport.swift; sourceTree = "<group>"; };
 		1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryService.swift; sourceTree = "<group>"; };
-		AA00000000000000000000A1 /* VendorTelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VendorTelemetryService.swift; sourceTree = "<group>"; };
+		0CAAB7B19CBC42F8FFB3B289 /* VendorTelemetryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VendorTelemetryService.swift; sourceTree = "<group>"; };
 		534C3BF250117E74CC6A2E97 /* ProbeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeController.swift; sourceTree = "<group>"; };
 		A0468239E24E9FA1304B46B1 /* AccRoadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccRoadView.swift; sourceTree = "<group>"; };
 		E2BF0B79D3D838A649F4233B /* ConnectSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectSheet.swift; sourceTree = "<group>"; };
 		DF9D46BD25DA402CF70EE730 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		9DA6C9895543A1067B192925 /* MediaCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCard.swift; sourceTree = "<group>"; };
 		695496917ADBBBA31E4D3D0A /* ProbeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeView.swift; sourceTree = "<group>"; };
+		7E2DE5CA4062D839F754C230 /* SteeringAngleIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SteeringAngleIndicator.swift; sourceTree = "<group>"; };
 		C97083786AEFB662795AD46E /* TachometerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TachometerView.swift; sourceTree = "<group>"; };
 		F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelltaleStrip.swift; sourceTree = "<group>"; };
 		4B843A9AD48C8BF60E558F6A /* TopBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopBarView.swift; sourceTree = "<group>"; };
@@ -131,7 +133,7 @@
 				1D5CAA2A39F52AD920F42A84 /* PIDCatalog.swift */,
 				8339CDD2098242E10FD9E6E2 /* SimulatedTransport.swift */,
 				1C2AD4A369DC34BCB2D711EF /* TelemetryService.swift */,
-				AA00000000000000000000A1 /* VendorTelemetryService.swift */,
+				0CAAB7B19CBC42F8FFB3B289 /* VendorTelemetryService.swift */,
 			);
 			path = OBD;
 			sourceTree = "<group>";
@@ -152,6 +154,7 @@
 				DF9D46BD25DA402CF70EE730 /* DashboardView.swift */,
 				9DA6C9895543A1067B192925 /* MediaCard.swift */,
 				695496917ADBBBA31E4D3D0A /* ProbeView.swift */,
+				7E2DE5CA4062D839F754C230 /* SteeringAngleIndicator.swift */,
 				C97083786AEFB662795AD46E /* TachometerView.swift */,
 				F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */,
 				4B843A9AD48C8BF60E558F6A /* TopBarView.swift */,
@@ -269,13 +272,14 @@
 				0639960E9CBC9EBD39F687DB /* PIDCatalog.swift in Sources */,
 				633ED8356FBDB66E077242D8 /* SimulatedTransport.swift in Sources */,
 				4933E0A3F6FA7A49D12CAB26 /* TelemetryService.swift in Sources */,
-				AA00000000000000000000A2 /* VendorTelemetryService.swift in Sources */,
+				674F5557163E820CC591CA2E /* VendorTelemetryService.swift in Sources */,
 				8D47F3DCE9182E2FE13A292E /* ProbeController.swift in Sources */,
 				2771525FEFAD701AFCD4D9BA /* AccRoadView.swift in Sources */,
 				65155AEFA0EE7F988ECD3F12 /* ConnectSheet.swift in Sources */,
 				8E533EFF042B41FB6B0B3098 /* DashboardView.swift in Sources */,
 				ABEF6588B68AF2873470BAAB /* MediaCard.swift in Sources */,
 				F146D112AD9603331785F2F0 /* ProbeView.swift in Sources */,
+				DB861E951341086E84DBE48A /* SteeringAngleIndicator.swift in Sources */,
 				954E222439C4494041EF241F /* TachometerView.swift in Sources */,
 				46EC0F030DEA0C5F3B3C16EE /* TelltaleStrip.swift in Sources */,
 				154723C9671E9EC387DFA2B2 /* TopBarView.swift in Sources */,

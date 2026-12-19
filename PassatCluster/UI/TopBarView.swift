@@ -9,6 +9,8 @@ struct TopBarView: View {
     let phone: PhoneStatus
     let rssi: Int?
     let ambient: Double?
+    /// 方向盘转角（度，右为正）；nil 显示 —°，不造假
+    let steeringAngle: Double?
     /// 圆盘每日配色：正中时间跟随表盘主题色（accent2 层）
     let palette: DialPalette
 
@@ -51,8 +53,9 @@ struct TopBarView: View {
 
                     Spacer(minLength: h * 0.2)
 
-                    // ── 右组：蓝牙信号格（仅格，无数值/单位）→ 车外温度（最右），两者拉开间距 ──
+                    // ── 右组：方向盘角度 → 蓝牙信号格（仅格）→ 车外温度（最右）──
                     HStack(spacing: size * 0.9) {
+                        SteeringAngleIndicator(angle: steeringAngle, palette: palette, fontSize: size)
                         SignalBars(bars: LinkQuality.bars(rssi))
                             .frame(width: size * 1.32, height: size * 0.86)
                         Text(ambient.map { "\(Int($0.rounded()))°C" } ?? "—°C")

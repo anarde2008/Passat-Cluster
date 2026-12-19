@@ -323,6 +323,7 @@ final class AppModel: ObservableObject {
         v.hvSoc = snap.hvSoc
         v.gearPosition = snap.gear
         v.elecRange = snap.evRangeKm
+        v.steeringAngle = snap.steeringAngle
         vendor = v
     }
 

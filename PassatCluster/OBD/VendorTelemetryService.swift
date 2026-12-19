@@ -30,6 +30,7 @@ final class VendorTelemetryService {
         var fuelRangeKm: Double?
         var evRangeKm: Double?      // 纯电续航
         var battery12V: Double?
+        var steeringAngle: Double?  // 方向盘转角（度，右为正）
     }
 
     private(set) var snapshot = Snapshot()
@@ -42,6 +43,9 @@ final class VendorTelemetryService {
 
     private enum DIDKind: CaseIterable {
         case soc, gear, gearCheck, ambient, fuel, evRange, battery12V
+        // 方向盘转角候选 DID 直接展开成独立 case：每轮推进一个，覆盖更快。
+        // 真车定表后收敛为单一 case（见 steering_probe.py 说明）。
+        case steering0, steering1, steering2, steering3, steering4
     }
 
     private var cursor = 0
@@ -60,6 +64,11 @@ final class VendorTelemetryService {
         case .fuel:       await readFuel(session)
         case .evRange:    await readEV(session)
         case .battery12V: await read12V(session)
+        case .steering0:  await readSteering(0, session)
+        case .steering1:  await readSteering(1, session)
+        case .steering2:  await readSteering(2, session)
+        case .steering3:  await readSteering(3, session)
+        case .steering4:  await readSteering(4, session)
         }
         return snapshot
     }
@@ -156,5 +165,29 @@ final class VendorTelemetryService {
         guard let d = await readSingle("710", "77A", "2A07", s), d.count >= 2 else { return }
         let raw = Int(d[0]) * 256 + Int(d[1])
         snapshot.battery12V = round((Double(raw) / 1000.0 + 4.0) * 100) / 100
+    }
+
+    /// 方向盘转角（G85 / EPS，控制单元 44）。MQB 上转角有两条路径：
+    ///   - 周期报文 LWI_01(0x086)、LH_EPS_03(0x09F)：OBD 口不转发，实测已排除。
+    ///   - UDS 物理寻址读 DID：Car Scanner 能读到，故必有对应 DID。
+    /// 本车 DID 尚未实车定表，按候选逐一轮试；只读到合理值（|角|≤720°、非全 0/0xFF）才写入，
+    /// 读不到保持 nil（顶栏显示 —°），绝不编造。地址/DID 可用 tools/steering_probe.py 一次定表。
+    private static let steeringCandidates: [(tx: String, rx: String, did: String)] = [
+        ("713", "77D", "08CA"),   // ABS/ESP 物理寻址，G85 常见 DID
+        ("709", "789", "08CA"),   // EPS(44) 经网关常见寻址
+        ("714", "77E", "08CA"),   // 仪表转发
+        ("713", "77D", "088A"),
+        ("709", "789", "088A"),
+    ]
+    private func readSteering(_ index: Int, _ s: ELM327Session) async {
+        let c = Self.steeringCandidates[index]
+        guard let d = await readSingle(c.tx, rx: c.rx, c.did, s), d.count >= 2 else { return }
+        // 大端有符号 16bit，0.1°/bit（VAG Lenkradwinkel 通用标度）
+        let raw = Int(d[0]) * 256 + Int(d[1])
+        let signed = raw >= 0x8000 ? raw - 0x10000 : raw
+        let deg = Double(signed) * 0.1
+        // 合理性闸门：全 0 / 全 1 多为未接入或无效应答，超物理极限为解析噪声，宁缺毋滥。
+        guard raw != 0, raw != 0xFFFF, abs(deg) <= 720 else { return }
+        snapshot.steeringAngle = round(deg * 10) / 10
     }
 }
