@@ -213,7 +213,7 @@ struct BottomStats: View {
     private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat) -> some View {
         // 电量/油量文字 80%（布局/条宽/间距不变，保持两框镜像等宽）
         let textFs = fs * 0.8
-        HStack(spacing: fs * 0.22) {
+        return HStack(spacing: fs * 0.22) {
             Text(value.map { "\($0)%" } ?? "—")
                 .font(ClusterTheme.rounded(textFs, .heavy))
                 .monospacedDigit()
