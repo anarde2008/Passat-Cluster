@@ -196,7 +196,11 @@ final class VendorTelemetryService {
         // 原始字节写进收发日志：上车一次即可判定是流控失败还是解析偏移问题。
         s.trafficLogger?("UDS", "2AB4 data: " + d.map { String(format: "%02X", Int($0)) }.joined(separator: " "))
         // cargeek: 2AB4 位16-31 = Estimated electric power reserve (km)
-        // parseUDSData 已剥掉 62/DID 回显，d[2]/d[3] 正是位16-31（定表 0x0028=40km）。
+        // parseUDSData 已剥掉 62/DID 回显，d[2]/d[3] 正是位16-31。
+        // 2026-12-20 实车确认：2AB4 多帧10字节 `02 92 00 26 00 00 00 00 00 18`，
+        //   d[2:3]=0x0026=38km（当时真实纯电续航），偏移与解析均正确。
+        // 旧包显示 0km 的根因 = 流控失败时 km=0 被当成有效值写入，下面 km>0 闸门专治此症。
+        // 0.25s/0.6s 两种 AT 超时实车均读到 38km，故当前 0.25s 超时安全。
         let km = Int(d[2]) * 256 + Int(d[3])
         // 关键闸门：km=0 多为流控失败/无效应答。旧包正是把 0 写进快照显示成「0km」。
         // 宁可显示「—」也不显示误导性的 0（数据完整性铁律）。

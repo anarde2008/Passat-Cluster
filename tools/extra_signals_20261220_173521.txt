@@ -1,0 +1,14 @@
+高价值信号 DID 探测 2026-12-20T17:35:15
+  709->789 2208CA Lenkwinkel (EPS G85) 期望=signed x0.1° 期望≈229(22.9°) 响应=NO DATA
+  709->789 2214B8 Steering angle v1 期望=signed x0.1° 响应=NO DATA
+  709->789 221424 Steering angle v2 期望=signed x0.1° 响应=NO DATA
+  713->77D 2208CA Lenkwinkel (ABS G85) 期望=signed x0.1° 响应=77D 03 7F 22 31
+  713->77D 22088A Steering angle alt 期望=signed x0.1° 响应=77D 03 7F 22 31
+  709->789 222A07 Battery voltage 期望=x/1000+4 → 14670(14.67V) 响应=NO DATA
+  714->77E 222A07 Battery voltage [KLS] 期望=x/1000+4 响应=77E 03 7F 22 31
+  709->789 222A0B Battery current 期望=signed x/100 → 207(2.07A) 响应=NO DATA
+  714->77E 222A0C Battery charge cond 期望=x% → 94 响应=77E 03 7F 22 31
+  7E0->7E8 2215C5 Engine oil temp 期望=x-40 → 57(17°C) 响应=7E8 03 7F 22 78 | 7E8 03 7F 22 31
+  7E0->7E8 22F4C5 Engine oil temp v2 期望=x-40 响应=7E8 03 7F 22 31
+★ 7E0->7E8 220105 Coolant (PID style) 期望=x-40 响应=7E8 05 62 01 05 00 00
+★ 7E0->7E8 22F442 Control module voltage 期望=x/1000 → 14670 响应=7E8 05 62 F4 42 39 6C
