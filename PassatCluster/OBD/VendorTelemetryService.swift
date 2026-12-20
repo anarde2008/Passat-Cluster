@@ -7,7 +7,7 @@ import Foundation
 /// - 挡位主      TCM  7E1→7E9  22 3816   00=P 0C=R 02=D（N 按 P 处理，用户不用 N）
 /// - 挡位校验    ECM  7E0→7E8  22 14CB   00=P FF=R 01=D
 /// - 车外温度    仪表 714→77E  22 220C   x/2 − 50
-/// - 燃油/续航   仪表 714→77E  22 1008   16bit 大端；油量%=raw×85/563，续航km=raw×670/563（单点定标）
+/// - 燃油/续航   仪表 714→77E  22 1008   16bit 大端；油量%=raw×90.58/563，续航km=raw×670/563（锚点=45.29L÷50L）
 /// - 纯电续航    网关 710→77A  22 2AB4   ISO-TP 多帧，位16-31 = 0x0028（km）
 /// - 12V 电压   网关 710→77A  22 2A07   16bit /1000 + 4
 ///
@@ -150,7 +150,7 @@ final class VendorTelemetryService {
     private func readFuel(_ s: ELM327Session) async {
         guard let d = await readSingle("714", "77E", "1008", s), d.count >= 2 else { return }
         let raw = Int(d[0]) * 256 + Int(d[1])
-        snapshot.fuelPct = round(Double(raw) * 85.0 / 563.0 * 10) / 10
+        snapshot.fuelPct = round(Double(raw) * 90.58 / 563.0 * 10) / 10
         snapshot.fuelRangeKm = round(Double(raw) * 670.0 / 563.0)
     }
 
