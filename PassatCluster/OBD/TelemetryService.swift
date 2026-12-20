@@ -10,12 +10,17 @@ final class TelemetryService {
 
     struct Config {
         var fast: [UInt8] = [0x0D, 0x0C]
-        var medium: [UInt8] = [0x11, 0x04]
+        // 0x49 油门踏板位置（实车位图确认支持）：驾驶舱一级信号，进 medium 组 ~0.5s 刷新。
+        var medium: [UInt8] = [0x11, 0x04, 0x49]
         var slow: [UInt8] = [0x01, 0x05, 0x46, 0x42, 0x2F]
-        var verySlow: [UInt8] = [0x1F, 0x33, 0xA6]
+        // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 odoTick），
+        // 避免批量降级/分组把它挤掉导致「—」。
+        var verySlow: [UInt8] = [0x1F, 0x33]
         var mediumInterval: TimeInterval = 0.5
         var slowInterval: TimeInterval = 1.0
         var verySlowInterval: TimeInterval = 3.0
+        /// 总里程独立直读间隔（秒）。里程变化极慢，8s 一次足够。
+        var odoInterval: TimeInterval = 8.0
     }
 
     /// 一轮采集的标准 PID 读数。轮末一次性落地，避免每个 PID 都触发一次 SwiftUI 刷新。
@@ -78,6 +83,7 @@ final class TelemetryService {
         var lastMedium = Date.distantPast
         var lastSlow = Date.distantPast
         var lastVerySlow = Date.distantPast
+        var lastOdo = Date.distantPast
         var consecutiveThrows = 0
         var lastError: Error?
         /// 批量查询是否可用。克隆固件若不支持多 PID，第一轮失败后永久降级为逐条。
@@ -153,6 +159,23 @@ final class TelemetryService {
                         }
                         if consecutiveThrows >= 5 { return lastError }
                     }
+                }
+            }
+
+            // 总里程独立直读：不走批量分组，每 odoInterval 单条 `01A6`。
+            // 实车报文 `41 A6 00 16 82 CE` → 147527.8km，单 ECU 单行应答，解析稳定。
+            if supported.contains(0xA6), now.timeIntervalSince(lastOdo) >= config.odoInterval {
+                lastOdo = now
+                do {
+                    let raw = try await session.send("01A6", timeout: 1.5)
+                    consecutiveThrows = 0
+                    if let dict = ELMResponseParser.parseMode01(raw, lengths: PIDCatalog.dataLengths),
+                       let bytes = dict[0xA6], let def = PIDCatalog.byID[0xA6] {
+                        batch.append(SampleBatch(pid: 0xA6, value: def.decode(bytes)))
+                    }
+                } catch {
+                    consecutiveThrows += 1
+                    lastError = error
                 }
             }
 

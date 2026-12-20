@@ -377,9 +377,15 @@ final class AppModel: ObservableObject {
         var v = vendor
         v.hvSoc = snap.fresh("hvSoc", within: 15, now: now) ? snap.hvSoc : nil
         v.gearPosition = snap.fresh("gear", within: 4, now: now) ? snap.gear : nil
-        v.elecRange = snap.fresh("evRangeKm", within: 30, now: now) ? snap.evRangeKm : nil
+        v.elecRange = snap.fresh("evRangeKm", within: 45, now: now) ? snap.evRangeKm : nil
         v.fuelRange = snap.fresh("fuelRangeKm", within: 15, now: now) ? snap.fuelRangeKm : nil
-        v.steeringAngle = snap.fresh("steeringAngle", within: 45, now: now) ? snap.steeringAngle : nil
+        // 实时信号：每轮必读，门限放宽到 6s（容忍个别轮读取失败，不闪断）。
+        v.steeringAngle = snap.fresh("steeringAngle", within: 6, now: now) ? snap.steeringAngle : nil
+        v.brakePedal = snap.fresh("brakePedal", within: 6, now: now) ? snap.brakePedal : nil
+        // 电气组：8 轮一轮，门限 15s。
+        v.batteryCurrentA = snap.fresh("batteryCurrentA", within: 15, now: now) ? snap.batteryCurrentA : nil
+        v.generatorCurrentA = snap.fresh("generatorCurrentA", within: 15, now: now) ? snap.generatorCurrentA : nil
+        v.batteryTempC = snap.fresh("batteryTempC", within: 15, now: now) ? snap.batteryTempC : nil
         vendor = v
     }
 

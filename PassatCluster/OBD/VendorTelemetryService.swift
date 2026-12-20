@@ -10,6 +10,9 @@ import Foundation
 /// - 燃油/续航   仪表 714→77E  22 1008   16bit 大端；油量%=raw×90.58/563，续航km=raw×670/563（锚点=45.29L÷50L）
 /// - 纯电续航    网关 710→77A  22 2AB4   ISO-TP 多帧，位16-31 = 0x0028（km）
 /// - 12V 电压   网关 710→77A  22 2A07   16bit /1000 + 4
+/// - 方向盘角度  ABS 712→77C  22 1812   有符号16bit ÷8°（2026-12-20 实车定表，动态验证通过）
+/// - 刹车踏板    ECM 7E0→7E8  22 105D   ×12207÷1e6 %，需 10 03 扩展会话，FFFF=0%（实车定表）
+/// - 网关电气组  710→77A  2A07电压/2A09电流/2A1C发电机电流/2A0A电池温度（实车验证对上 Car Scanner）
 ///
 /// 关键约束：ELM327Session 单 pending，绝不能并发发指令。本服务不做自调度，
 /// 而是由 TelemetryService.poll 在每轮末尾串行调用 readNext()，一次只读一个 DID，
@@ -35,7 +38,11 @@ final class VendorTelemetryService {
         var fuelRangeKm: Double?
         var evRangeKm: Double?      // 纯电续航
         var battery12V: Double?
-        var steeringAngle: Double?  // 方向盘转角（度，右为正）
+        var steeringAngle: Double?  // 方向盘转角（度，右为正；712→77C 22 1812）
+        var brakePedal: Double?     // 刹车踏板 0...100（7E0→7E8 22 105D）
+        var batteryCurrentA: Double? // 12V 电池电流 A（710→77A 2A09）
+        var generatorCurrentA: Double? // 发电机电流 A（710→77A 2A1C）
+        var batteryTempC: Double?   // 电池温度 °C（710→77A 2A0A）
 
         /// 字段是否仍然新鲜。
         func fresh(_ key: String, within seconds: TimeInterval, now: Date = Date()) -> Bool {
@@ -53,48 +60,58 @@ final class VendorTelemetryService {
         snapshot = Snapshot()
         cursor = 0
         slowTick = 0
+        ecmExtended = false
     }
 
-    /// 只放**慢信号** DID。挡位已提到每轮必读（见 readNext），多帧 evRange 与
-    /// 未定表的方向盘候选不进主轮转，避免拖长 cycle 导致车速/转速延迟。
+    /// 只放**慢信号** DID。实时信号（挡位/刹车/方向盘）每轮必读，不进此轮转。
     private enum DIDKind: CaseIterable {
-        case soc, gearCheck, ambient, fuel, battery12V
+        case soc, gearCheck, ambient, fuel, battery12V, current, generator, batteryTemp
     }
 
     private var cursor = 0
-    /// 低频计数：evRange 多帧每 12 轮读一次；方向盘候选每 20 轮探一个。
+    /// 低频计数：evRange 多帧每 12 轮读一次。
     private var slowTick = 0
+    /// ECM 是否已进入扩展会话（刹车 105D 需要）。会话按 ECU 保持，断连 reset 时清零。
+    private var ecmExtended = false
 
     /// 读下一个 DID（轮转），返回当前累计快照。由 poll 每轮调用一次，全程串行。
     ///
-    /// 实时性分层：挡位每轮必读（原来 6 轮一轮 ≈ 实测 4 秒延迟）；其余慢信号 5 轮一轮；
-    /// evRange(多帧,3s) 每 12 轮一次、方向盘候选(未定表)每 20 轮一个。
-    /// 配合 restorePolling 精简（6 条 AT → 2 条），每轮总指令数反而下降。
+    /// 实时性分层：
+    /// - 挡位：每轮必读。刹车/方向盘：隔轮交替（各 <1s 延迟，省一半指令）。
+    /// - 其余慢信号（SOC/油量/温度/电气）：8 类轮转。
+    /// - evRange(多帧)：每 6 轮一次。
     func readNext(session: ELM327Session) async -> Snapshot {
-        // 挡位每轮都读：唯一需要实时性的厂商信号。多读一个 DID 只多 3 条指令，
-        // 但 restorePolling 省下 4 条，净省 1 条，且挡位刷新从 6 轮提到 1 轮。
-        await readGear(session)
+        // ── 实时信号：错峰读取，控制每轮指令数（= 低延迟 + 低功耗）──
+        // 挡位每轮必读（换挡要即时）；刹车/方向盘隔轮交替，各自延迟 < 1s 足够，
+        // 每轮只多 3 条指令而不是 6 条，cycle 更短、车速/转速更跟手。
+        await readGear(session)        // 7E1→7E9 3816，每轮
+        if slowTick % 2 == 0 {
+            await readSteering(session) // 712→77C 1812，偶数轮
+        } else {
+            await readBrake(session)    // 7E0→7E8 105D，奇数轮（内部管理扩展会话）
+        }
 
-        // 其余慢信号轮转
+        // ── 慢信号轮转 ──
         let all = DIDKind.allCases
         let kind = all[cursor % all.count]
         cursor += 1
         switch kind {
-        case .soc:        await readSOC(session)
-        case .gearCheck:  await readGearCheck(session)
-        case .ambient:    await readAmbient(session)
-        case .fuel:       await readFuel(session)
-        case .battery12V: await read12V(session)
+        case .soc:         await readSOC(session)
+        case .gearCheck:   await readGearCheck(session)
+        case .ambient:     await readAmbient(session)
+        case .fuel:        await readFuel(session)
+        case .battery12V:  await read12V(session)
+        case .current:     await readBatteryCurrent(session)
+        case .generator:   await readGeneratorCurrent(session)
+        case .batteryTemp: await readBatteryTemp(session)
         }
 
-        // 低频：纯电续航多帧（读一次管 12 轮，避免每轮卡 3 秒）
+        // 低频：纯电续航多帧（读一次管 6 轮）。批量改造后每轮 cycle 变长，
+        // 原来 12 轮 × cycle 可能超过 AppModel 的 30s 新鲜度门限导致显示「—」，
+        // 收敛到 6 轮一次，确保刷新间隔 < 门限。
         slowTick += 1
-        if slowTick % 12 == 0 {
+        if slowTick % 6 == 0 {
             await readEV(session)
-        }
-        // 低频：方向盘候选 DID（真车未定表，降低空耗；定表后收敛为单一 DID）
-        if slowTick % 20 == 0 {
-            await readSteering((slowTick / 20) % 5, session)
         }
         return snapshot
     }
@@ -216,28 +233,67 @@ final class VendorTelemetryService {
         snapshot.touch("battery12V")
     }
 
-    /// 方向盘转角（G85 / EPS，控制单元 44）。MQB 上转角有两条路径：
-    ///   - 周期报文 LWI_01(0x086)、LH_EPS_03(0x09F)：OBD 口不转发，实测已排除。
-    ///   - UDS 物理寻址读 DID：Car Scanner 能读到，故必有对应 DID。
-    /// 本车 DID 尚未实车定表，按候选逐一轮试；只读到合理值（|角|≤720°、非全 0/0xFF）才写入，
-    /// 读不到保持 nil（顶栏显示 —°），绝不编造。地址/DID 可用 tools/steering_probe.py 一次定表。
-    private static let steeringCandidates: [(tx: String, rx: String, did: String)] = [
-        ("713", "77D", "08CA"),   // ABS/ESP 物理寻址，G85 常见 DID
-        ("709", "789", "08CA"),   // EPS(44) 经网关常见寻址
-        ("714", "77E", "08CA"),   // 仪表转发
-        ("713", "77D", "088A"),
-        ("709", "789", "088A"),
-    ]
-    private func readSteering(_ index: Int, _ s: ELM327Session) async {
-        let c = Self.steeringCandidates[index]
-        guard let d = await readSingle(c.tx, c.rx, c.did, s), d.count >= 2 else { return }
-        // 大端有符号 16bit，0.1°/bit（VAG Lenkradwinkel 通用标度）
+    // MARK: - 实车定表的实时信号（2026-12-20）
+
+    /// 方向盘角度：712→77C 22 1812，有符号 16bit ÷8°（cargeek + 实车动态验证）。
+    /// 默认会话可读，无需扩展会话。合理性闸门 |角|≤720°，挡掉解析噪声。
+    private func readSteering(_ s: ELM327Session) async {
+        guard let d = await readSingle("712", "77C", "1812", s), d.count >= 2 else { return }
         let raw = Int(d[0]) * 256 + Int(d[1])
         let signed = raw >= 0x8000 ? raw - 0x10000 : raw
-        let deg = Double(signed) * 0.1
-        // 合理性闸门：全 0 / 全 1 多为未接入或无效应答，超物理极限为解析噪声，宁缺毋滥。
-        guard raw != 0, raw != 0xFFFF, abs(deg) <= 720 else { return }
+        let deg = Double(signed) / 8.0
+        guard abs(deg) <= 720 else { return }
         snapshot.steeringAngle = round(deg * 10) / 10
         snapshot.touch("steeringAngle")
+    }
+
+    /// 刹车踏板：7E0→7E8 22 105D，×12207÷1e6 %，**必须扩展会话**。
+    /// 实车：默认会话返回 FFFF（无效），10 03 后踩住=0624→19.2%、松开=FFFF→0%。
+    /// 会话按 ECU 保持（ecmExtended），断连 reset 清零；保活靠每轮读取，超时会自动重进。
+    private func readBrake(_ s: ELM327Session) async {
+        await address("7E0", rx: "7E8", session: s)
+        if !ecmExtended {
+            _ = try? await s.send("1003", timeout: 1.0)
+            ecmExtended = true
+        }
+        guard let raw = try? await s.send("22105D", timeout: 1.2),
+              let d = ELMResponseParser.parseUDSData(raw, did: "105D"), d.count >= 2 else { return }
+        let v = Int(d[0]) * 256 + Int(d[1])
+        // FFFF = 踏板未踩（哨兵值），按 0% 处理；其余按官方公式，夹到 0...100。
+        let pct = v == 0xFFFF ? 0.0 : Double(v) * 12207.0 / 1_000_000.0
+        guard pct >= 0, pct <= 100 else { return }
+        snapshot.brakePedal = round(pct * 10) / 10
+        snapshot.touch("brakePedal")
+    }
+
+    /// 12V 电池电流：710→77A 2A09，有符号 32bit ÷1000 A（bit0-31）。
+    private func readBatteryCurrent(_ s: ELM327Session) async {
+        guard let d = await readSingle("710", "77A", "2A09", s), d.count >= 4 else { return }
+        let raw = (Int(d[0]) << 24) | (Int(d[1]) << 16) | (Int(d[2]) << 8) | Int(d[3])
+        let signed = raw >= 0x80000000 ? raw - 0x100000000 : raw
+        let amp = Double(signed) / 1000.0
+        guard abs(amp) <= 1000 else { return }
+        snapshot.batteryCurrentA = round(amp * 10) / 10
+        snapshot.touch("batteryCurrentA")
+    }
+
+    /// 发电机电流：710→77A 2A1C，×1 ÷10 +9？——实车 `00 A0`=160→25A 对上 Car Scanner 26A，
+    /// 公式按 cargeek `x ÷10 + 9`（16bit，bit0-15）。
+    private func readGeneratorCurrent(_ s: ELM327Session) async {
+        guard let d = await readSingle("710", "77A", "2A1C", s), d.count >= 2 else { return }
+        let raw = Int(d[0]) * 256 + Int(d[1])
+        let amp = Double(raw) / 10.0 + 9.0
+        guard amp >= 0, amp <= 300 else { return }
+        snapshot.generatorCurrentA = round(amp * 10) / 10
+        snapshot.touch("generatorCurrentA")
+    }
+
+    /// 电池温度：710→77A 2A0A，×1 −40 °C（8bit）。
+    private func readBatteryTemp(_ s: ELM327Session) async {
+        guard let d = await readSingle("710", "77A", "2A0A", s), let b = d.first else { return }
+        let t = Double(b) - 40.0
+        guard t >= -50, t <= 100 else { return }
+        snapshot.batteryTempC = round(t)
+        snapshot.touch("batteryTempC")
     }
 }

@@ -85,7 +85,12 @@ struct DashboardView: View {
             let rpm = model.telemetry.value(0x0C, fresh: 2.2, now: now)
             let fuel = model.telemetry.value(0x2F, fresh: 9.0, now: now)
             let ambient = model.telemetry.value(0x46, fresh: 20.0, now: now)
-            let odo = model.telemetry.value(0xA6, fresh: 20.0, now: now)
+            // 总里程变化极慢，门限放宽到 90s：批量改造后 cycle 变长，20s 门限会把
+            // 偶发跳过的一次读取判为过期而显示「—」。里程用旧一点的值完全可接受。
+            let odo = model.telemetry.value(0xA6, fresh: 90.0, now: now)
+            // 油门踏板（PID 0x49）/ 刹车踏板（7E0 105D）/ 方向盘角度（712 1812）均已实车定表。
+            let throttle = model.telemetry.value(0x49, fresh: 6.0, now: now)
+            let brake = v.brakePedal
 
             ZStack {
                 // 背景：中心偏主题色的极淡光
@@ -111,7 +116,8 @@ struct DashboardView: View {
                 // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
                 // 整体下移 ≈12px（设计基准 520）：与 HTML 预览 top 10→22 同步，真机此前视觉偏高
                 TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient,
-                           steeringAngle: v.steeringAngle, palette: palette,
+                           throttle: throttle, brake: brake, steeringAngle: v.steeringAngle,
+                           palette: palette,
                            onTimeDoubleTap: { model.startAutoConnectFlow() })
                     .frame(width: w * 0.958, height: h * 0.081)
                     .position(x: w * 0.5, y: h * 0.089)
@@ -241,9 +247,11 @@ struct BottomStats: View {
             let W = geo.size.width
             // 字号 24px（原 15×1.6）：按放大后底栏高度(≈47)反算系数 0.51
             let fs = max(14, h * 0.51)
-            // 两框等宽、关于屏幕中线镜像对称：电量框在绿线(中线)左侧，油量框在右侧
-            // 框宽缩短为上一版 80%（0.205→0.164），内部间距/条宽按同比例收紧
-            let chipW = W * 0.164
+            // 两框等宽、关于屏幕中线镜像对称：电量框在绿线(中线)左侧，油量框在右侧。
+            // 连接车辆后尾缀从占位变成 "38 Km" 实值，原宽度撑不下导致两胶囊干涉；
+            // 框宽扩大到上一版 120%（0.164→0.197），给实值尾缀留足空间。
+            // 中间可用宽度 = 1−0.318(灯)−0.207(里程)=0.475W，两框 0.394W+gap 仍安全。
+            let chipW = W * 0.197
             let gap = fs * 0.62
             ZStack {
                 // 左：指示灯（只显示已触发的，贴左边界）
@@ -287,11 +295,15 @@ struct BottomStats: View {
                 .foregroundStyle(.white)
                 .fixedSize()
             ZStack(alignment: .leading) {
-                Capsule().fill(tint.opacity(0.10))
+                // 总量槽底：提到 0.24 并加同色描边，让"满量程"边界清晰可辨，
+                // 用户能一眼看出当前填充占总量的比例（原来 0.10 太浅，形同虚设）。
+                Capsule()
+                    .fill(tint.opacity(0.24))
+                    .overlay(Capsule().stroke(tint.opacity(0.55), lineWidth: 0.8))
                 if let v = value {
                     GeometryReader { g in
                         Capsule()
-                            .fill(LinearGradient(colors: [tint.opacity(0.45), tint],
+                            .fill(LinearGradient(colors: [tint.opacity(0.55), tint],
                                                  startPoint: .leading, endPoint: .trailing))
                             .frame(width: g.size.width * CGFloat(min(max(v, 0), 100)) / 100.0)
                     }

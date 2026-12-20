@@ -92,8 +92,16 @@ struct VendorSignals: Equatable {
     var fuelRange: Double? = nil
     /// 自动驻车（Auto Hold）激活：停车保持时点亮，起步自动解除
     var autoHold: Bool? = nil
-    /// 方向盘转角（度，右转为正；来源 EPS/G85，UDS 待实车定 DID）
+    /// 刹车踏板行程 0...100（7E0→7E8 22 105D 实车定表；nil 显示 —，不造假）
+    var brakePedal: Double? = nil
+    /// 方向盘转角（度，右为正；712→77C 22 1812 实车定表）
     var steeringAngle: Double? = nil
+    /// 12V 电池电流 A（网关 2A09）
+    var batteryCurrentA: Double? = nil
+    /// 发电机电流 A（网关 2A1C）
+    var generatorCurrentA: Double? = nil
+    /// 电池温度 °C（网关 2A0A）
+    var batteryTempC: Double? = nil
 
     static let unknown = VendorSignals()
 
