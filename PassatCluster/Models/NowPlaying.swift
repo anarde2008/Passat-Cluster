@@ -107,6 +107,8 @@ final class NowPlayingService {
 
     /// void MRMediaRemoteGetNowPlayingInfo(dispatch_queue_t queue, void (^handler)(CFDictionaryRef info));
     private typealias MRGetInfo = @convention(c) (DispatchQueue, @convention(block) (CFDictionary?) -> Void) -> Void
+    /// void MRMediaRemoteRegisterForNowPlayingNotifications(dispatch_queue_t queue);
+    private typealias MRRegister = @convention(c) (DispatchQueue) -> Void
 
     private let mrGetInfo: MRGetInfo?
     private let player = MPMusicPlayerController.systemMusicPlayer
@@ -114,12 +116,22 @@ final class NowPlayingService {
 
     private var lastKey = ""
     private var cachedArtwork: UIImage?
+    /// 只打印一次系统实际返回的 key 列表：真机一次即可确认是「没数据」还是「key 名不匹配」。
+    private var loggedKeys = false
 
     init() {
         var fn: MRGetInfo?
-        if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
-           let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
-            fn = unsafeBitCast(sym, to: MRGetInfo.self)
+        if let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW) {
+            if let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
+                fn = unsafeBitCast(sym, to: MRGetInfo.self)
+            }
+            // 关键：必须注册 Now Playing 通知，系统媒体守护进程(mediaremoted)才会把
+            // 沙箱外 App 的播放信息暴露给本 App。known-good 实现都有这一步；
+            // 缺失时 GetNowPlayingInfo 回调给出空字典——锁屏有歌名但这里读不到。
+            if let regSym = dlsym(handle, "MRMediaRemoteRegisterForNowPlayingNotifications") {
+                let reg = unsafeBitCast(regSym, to: MRRegister.self)
+                reg(DispatchQueue.main)
+            }
         }
         mrGetInfo = fn
     }
@@ -131,7 +143,10 @@ final class NowPlayingService {
     var needsMediaLibraryPermission: Bool { mrGetInfo == nil }
 
     func refresh() async -> NowPlayingInfo {
-        if let fn = mrGetInfo {
+        guard let fn = mrGetInfo else { return refreshSystemMusic() }
+
+        // mediaremoted 首次响应常是空字典（会话刚建立），第二次才带真实曲目 → 最多两次尝试。
+        for attempt in 0..<2 {
             let base = rawCache.currentGeneration
             // 无捕获 block：Swift 闭包不捕获任何 MainActor 对象，只调用静态单例写入。
             // 这样 block 与 C 调用约定完全兼容，也不会触发 actor-isolation 检查。
@@ -139,22 +154,39 @@ final class NowPlayingService {
                 NowPlayingRawCache.shared.store(dict)
             }
 
-            // 主线程轮询等待回调（最多 ~240ms）。绝不在这里 resume continuation。
-            for _ in 0..<12 {
+            // 主线程轮询等待回调（最多 ~300ms）。绝不在这里 resume continuation。
+            var gotEmpty = false
+            for _ in 0..<15 {
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 let (value, updated) = rawCache.take(after: base)
                 guard updated else { continue }
-                // 回调已到达：有字典就解析；空字典表示当前无播放源，返回空走占位。
-                guard let dict = value else { return .empty }
-                return parse(dict)
+                // 空字典 → 本轮没拿到（可能是会话刚建立的空响应），跳出内层重试。
+                guard let dict = value, !dict.isEmpty else {
+                    gotEmpty = true
+                    break
+                }
+                let parsed = parse(dict)
+                if !parsed.isEmpty { return parsed }
+                // 字典有内容但没有标题（会话刚建立的半截响应）：不能就此返回空，继续重试。
+                gotEmpty = true
+                break
+            }
+            if !gotEmpty { break }        // 回调根本没来：重试也无用
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 120_000_000)  // 120ms 后再试一次
             }
         }
+        // 两次都拿不到真实曲目 → 回退系统「音乐」App；仍无则走占位。
         return refreshSystemMusic()
     }
 
     // MARK: - 解析
 
     private func parse(_ dict: [String: Any]) -> NowPlayingInfo {
+        if !loggedKeys {
+            loggedKeys = true
+            NSLog("[NowPlaying] MediaRemote keys: %@", dict.keys.sorted().joined(separator: ","))
+        }
         let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String) ?? ""
         guard !title.isEmpty else { return .empty }
 

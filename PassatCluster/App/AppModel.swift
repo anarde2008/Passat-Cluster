@@ -339,8 +339,8 @@ final class AppModel: ObservableObject {
             let fatal = await TelemetryService.shared.poll(
                 session: s,
                 supported: sup,
-                onSample: { [weak self] (pid: UInt8, value: Double, _: [UInt8]) in
-                    self?.handleSample(pid: pid, value: value)
+                onSamples: { [weak self] (samples: [TelemetryService.SampleBatch]) in
+                    self?.handleSamples(samples)
                 },
                 onCycle: { [weak self] (dt: TimeInterval) in
                     guard let self else { return }
@@ -365,34 +365,44 @@ final class AppModel: ObservableObject {
     /// - 未读到的字段保持 nil，UI 继续显示「—」，不造假。
     private func applyVendor(_ snap: VendorTelemetryService.Snapshot) {
         let now = Date()
-        if let ambient = snap.ambientC {
+        // 新鲜度阈值按各字段读取节奏设定（见 VendorTelemetryService.readNext 的轮转频率）：
+        // 挡位每轮读→4s；SOC/温度/油量/12V 五轮一轮→15s；纯电续航12轮→30s；方向盘20轮→45s。
+        // 读失败或断连时超时写 nil，UI 显示「—」，绝不用旧值冒充实时数据。
+        if let ambient = snap.ambientC, snap.fresh("ambientC", within: 15, now: now) {
             telemetry.samples[0x46] = Sample(value: ambient, time: now)
         }
-        if let fuel = snap.fuelPct {
+        if let fuel = snap.fuelPct, snap.fresh("fuelPct", within: 15, now: now) {
             telemetry.samples[0x2F] = Sample(value: fuel, time: now)
         }
         var v = vendor
-        v.hvSoc = snap.hvSoc
-        v.gearPosition = snap.gear
-        v.elecRange = snap.evRangeKm
-        v.steeringAngle = snap.steeringAngle
+        v.hvSoc = snap.fresh("hvSoc", within: 15, now: now) ? snap.hvSoc : nil
+        v.gearPosition = snap.fresh("gear", within: 4, now: now) ? snap.gear : nil
+        v.elecRange = snap.fresh("evRangeKm", within: 30, now: now) ? snap.evRangeKm : nil
+        v.fuelRange = snap.fresh("fuelRangeKm", within: 15, now: now) ? snap.fuelRangeKm : nil
+        v.steeringAngle = snap.fresh("steeringAngle", within: 45, now: now) ? snap.steeringAngle : nil
         vendor = v
     }
 
-    private func handleSample(pid: UInt8, value: Double) {
+    /// 一轮标准 PID 读数一次性落地：先在本地副本上算完，只触发一次 @Published 刷新。
+    private func handleSamples(_ samples: [TelemetryService.SampleBatch]) {
+        guard !samples.isEmpty else { return }
         let now = Date()
-        telemetry.samples[pid] = Sample(value: value, time: now)
-        if pid == 0x0D {
+        var t = telemetry
+        for s in samples {
+            t.samples[s.pid] = Sample(value: s.value, time: now)
+        }
+        if let speed = samples.first(where: { $0.pid == 0x0D })?.value {
             if let last = lastTripTime {
                 let dt = now.timeIntervalSince(last)
                 if dt > 0, dt < 2.0 {
-                    telemetry.tripKm += (value + lastTripSpeed) / 2.0 / 3600.0 * dt
-                    telemetry.tripSeconds += dt
+                    t.tripKm += (speed + lastTripSpeed) / 2.0 / 3600.0 * dt
+                    t.tripSeconds += dt
                 }
             }
             lastTripTime = now
-            lastTripSpeed = value
+            lastTripSpeed = speed
         }
+        telemetry = t
     }
 
     private func failSession(_ error: Error) {

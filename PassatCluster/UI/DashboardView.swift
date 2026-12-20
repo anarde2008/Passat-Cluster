@@ -131,7 +131,8 @@ struct DashboardView: View {
                             odoKm: odo,
                             fuelLevel: fuel,
                             hvSoc: v.hvSoc,
-                            elecRange: v.elecRange)
+                            elecRange: v.elecRange,
+                            fuelRange: v.fuelRange)
                     .frame(width: w * 0.958, height: bottomBarHeight)
                     // 底栏整体正中位于分割线与界面底部之间。
                     .position(x: w * 0.5, y: bottomBarCenterY)
@@ -232,6 +233,7 @@ struct BottomStats: View {
     let fuelLevel: Double?
     let hvSoc: Double?
     let elecRange: Double?
+    let fuelRange: Double?
 
     var body: some View {
         GeometryReader { geo in
@@ -264,7 +266,7 @@ struct BottomStats: View {
                                tint: ClusterTheme.green, fs: fs)
                         .frame(width: chipW)
                     energyChip(value: fuelLevel.map { Int($0.rounded()) },
-                               tail: nil,
+                               tail: fuelRange.map { "\(Int($0.rounded())) Km" },
                                tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs)
                         .frame(width: chipW)
                 }

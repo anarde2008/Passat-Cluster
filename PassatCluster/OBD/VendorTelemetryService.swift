@@ -21,7 +21,12 @@ final class VendorTelemetryService {
     private init() {}
 
     /// 累计的厂商信号快照（供 UI 直接消费；未读到的字段保持 nil）。
+    /// 每个字段带最后成功读取时间：读失败或断连时按 fresh 判定写 nil，
+    /// 避免用旧值冒充实时数据（尤其挡位/SOC，断连瞬间显示陈旧值很危险）。
     struct Snapshot: Equatable {
+        /// 字段最后成功读取时间，键与字段名一致。
+        var stamps: [String: Date] = [:]
+
         var hvSoc: Double?          // %
         var gear: GearPosition?     // 主信号 3816
         var gearCheck: GearPosition? // 校验 14CB
@@ -31,6 +36,15 @@ final class VendorTelemetryService {
         var evRangeKm: Double?      // 纯电续航
         var battery12V: Double?
         var steeringAngle: Double?  // 方向盘转角（度，右为正）
+
+        /// 字段是否仍然新鲜。
+        func fresh(_ key: String, within seconds: TimeInterval, now: Date = Date()) -> Bool {
+            guard let t = stamps[key] else { return false }
+            return now.timeIntervalSince(t) <= seconds
+        }
+
+        /// 记录某字段成功读取。
+        mutating func touch(_ key: String, at: Date = Date()) { stamps[key] = at }
     }
 
     private(set) var snapshot = Snapshot()
@@ -38,37 +52,49 @@ final class VendorTelemetryService {
     func reset() {
         snapshot = Snapshot()
         cursor = 0
-        multiframeConfigured = false
+        slowTick = 0
     }
 
+    /// 只放**慢信号** DID。挡位已提到每轮必读（见 readNext），多帧 evRange 与
+    /// 未定表的方向盘候选不进主轮转，避免拖长 cycle 导致车速/转速延迟。
     private enum DIDKind: CaseIterable {
-        case soc, gear, gearCheck, ambient, fuel, evRange, battery12V
-        // 方向盘转角候选 DID 直接展开成独立 case：每轮推进一个，覆盖更快。
-        // 真车定表后收敛为单一 case（见 steering_probe.py 说明）。
-        case steering0, steering1, steering2, steering3, steering4
+        case soc, gearCheck, ambient, fuel, battery12V
     }
 
     private var cursor = 0
-    private var multiframeConfigured = false
+    /// 低频计数：evRange 多帧每 12 轮读一次；方向盘候选每 20 轮探一个。
+    private var slowTick = 0
 
     /// 读下一个 DID（轮转），返回当前累计快照。由 poll 每轮调用一次，全程串行。
+    ///
+    /// 实时性分层：挡位每轮必读（原来 6 轮一轮 ≈ 实测 4 秒延迟）；其余慢信号 5 轮一轮；
+    /// evRange(多帧,3s) 每 12 轮一次、方向盘候选(未定表)每 20 轮一个。
+    /// 配合 restorePolling 精简（6 条 AT → 2 条），每轮总指令数反而下降。
     func readNext(session: ELM327Session) async -> Snapshot {
+        // 挡位每轮都读：唯一需要实时性的厂商信号。多读一个 DID 只多 3 条指令，
+        // 但 restorePolling 省下 4 条，净省 1 条，且挡位刷新从 6 轮提到 1 轮。
+        await readGear(session)
+
+        // 其余慢信号轮转
         let all = DIDKind.allCases
         let kind = all[cursor % all.count]
         cursor += 1
         switch kind {
         case .soc:        await readSOC(session)
-        case .gear:       await readGear(session)
         case .gearCheck:  await readGearCheck(session)
         case .ambient:    await readAmbient(session)
         case .fuel:       await readFuel(session)
-        case .evRange:    await readEV(session)
         case .battery12V: await read12V(session)
-        case .steering0:  await readSteering(0, session)
-        case .steering1:  await readSteering(1, session)
-        case .steering2:  await readSteering(2, session)
-        case .steering3:  await readSteering(3, session)
-        case .steering4:  await readSteering(4, session)
+        }
+
+        // 低频：纯电续航多帧（读一次管 12 轮，避免每轮卡 3 秒）
+        slowTick += 1
+        if slowTick % 12 == 0 {
+            await readEV(session)
+        }
+        // 低频：方向盘候选 DID（真车未定表，降低空耗；定表后收敛为单一 DID）
+        if slowTick % 20 == 0 {
+            await readSteering((slowTick / 20) % 5, session)
         }
         return snapshot
     }
@@ -82,7 +108,9 @@ final class VendorTelemetryService {
     }
 
     private func sendTolerant(_ cmd: String, _ s: ELM327Session) async {
-        _ = try? await s.send(cmd, timeout: 0.8)
+        // AT 配置指令正常响应 <100ms；0.8s 超时会让偶发无应答白白吃掉 0.8 秒。
+        // 缩到 0.25s 不影响可靠性（ELM327Session 超时后会自行 resync）。
+        _ = try? await s.send(cmd, timeout: 0.25)
     }
 
     private func readSingle(_ tx: String, _ rx: String, _ did: String, _ s: ELM327Session) async -> [UInt8]? {
@@ -115,11 +143,12 @@ final class VendorTelemetryService {
     }
 
     /// 每轮 UDS 读取后恢复功能寻址，供标准 PID 轮询继续。
+    /// 只发必需的 2 条：ATCRA 清响应过滤、ATSH 7DF 回功能寻址。
+    /// ATFC/ATST/ATAT 只由 readMulti 改动，且它内部 closeFlowControl 已复原；
+    /// ATAR 在 initialize 时已开启、全程未关。原先每轮 6 条 AT 正是延迟的主因。
     func restorePolling(_ s: ELM327Session) async {
-        await closeFlowControl(s)
         await sendTolerant("ATCRA", s)
         await sendTolerant("ATSH 7DF", s)
-        await sendTolerant("ATAR", s)
     }
 
     // MARK: - 各信号解码
@@ -127,24 +156,30 @@ final class VendorTelemetryService {
     private func readSOC(_ s: ELM327Session) async {
         guard let d = await readSingle("7E5", "7ED", "028C", s), let b = d.first else { return }
         snapshot.hvSoc = round(Double(b) * 100.0 / 255.0 * 10) / 10
+        snapshot.touch("hvSoc")
     }
 
     private func readGear(_ s: ELM327Session) async {
         guard let d = await readSingle("7E1", "7E9", "3816", s), let b = d.first else { return }
         // P/N 均为 00，用户不用 N，按 P 处理
         let map: [UInt8: GearPosition] = [0x00: .P, 0x0C: .R, 0x02: .D]
-        snapshot.gear = map[b]
+        // 未知字节保留上一次有效挡位，不要写 nil 造成每轮闪一下「—」。
+        guard let g = map[b] else { return }
+        snapshot.gear = g
+        snapshot.touch("gear")
     }
 
     private func readGearCheck(_ s: ELM327Session) async {
         guard let d = await readSingle("7E0", "7E8", "14CB", s), let b = d.first else { return }
         let map: [UInt8: GearPosition] = [0x00: .P, 0xFF: .R, 0x01: .D]
         snapshot.gearCheck = map[b]
+        snapshot.touch("gearCheck")
     }
 
     private func readAmbient(_ s: ELM327Session) async {
         guard let d = await readSingle("714", "77E", "220C", s), let b = d.first else { return }
         snapshot.ambientC = round((Double(b) / 2.0 - 50.0) * 10) / 10
+        snapshot.touch("ambientC")
     }
 
     private func readFuel(_ s: ELM327Session) async {
@@ -152,19 +187,29 @@ final class VendorTelemetryService {
         let raw = Int(d[0]) * 256 + Int(d[1])
         snapshot.fuelPct = round(Double(raw) * 90.58 / 563.0 * 10) / 10
         snapshot.fuelRangeKm = round(Double(raw) * 670.0 / 563.0)
+        snapshot.touch("fuelPct")
+        snapshot.touch("fuelRangeKm")
     }
 
     private func readEV(_ s: ELM327Session) async {
         guard let d = await readMulti("710", "77A", "2AB4", s), d.count >= 4 else { return }
+        // 原始字节写进收发日志：上车一次即可判定是流控失败还是解析偏移问题。
+        s.trafficLogger?("UDS", "2AB4 data: " + d.map { String(format: "%02X", Int($0)) }.joined(separator: " "))
         // cargeek: 2AB4 位16-31 = Estimated electric power reserve (km)
+        // parseUDSData 已剥掉 62/DID 回显，d[2]/d[3] 正是位16-31（定表 0x0028=40km）。
         let km = Int(d[2]) * 256 + Int(d[3])
-        if km <= 1000 { snapshot.evRangeKm = Double(km) }  // 合理上限，挡掉解析噪声
+        // 关键闸门：km=0 多为流控失败/无效应答。旧包正是把 0 写进快照显示成「0km」。
+        // 宁可显示「—」也不显示误导性的 0（数据完整性铁律）。
+        guard km > 0, km <= 1000 else { return }
+        snapshot.evRangeKm = Double(km)
+        snapshot.touch("evRangeKm")
     }
 
     private func read12V(_ s: ELM327Session) async {
         guard let d = await readSingle("710", "77A", "2A07", s), d.count >= 2 else { return }
         let raw = Int(d[0]) * 256 + Int(d[1])
         snapshot.battery12V = round((Double(raw) / 1000.0 + 4.0) * 100) / 100
+        snapshot.touch("battery12V")
     }
 
     /// 方向盘转角（G85 / EPS，控制单元 44）。MQB 上转角有两条路径：
@@ -189,5 +234,6 @@ final class VendorTelemetryService {
         // 合理性闸门：全 0 / 全 1 多为未接入或无效应答，超物理极限为解析噪声，宁缺毋滥。
         guard raw != 0, raw != 0xFFFF, abs(deg) <= 720 else { return }
         snapshot.steeringAngle = round(deg * 10) / 10
+        snapshot.touch("steeringAngle")
     }
 }

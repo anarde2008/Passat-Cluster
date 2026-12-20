@@ -18,27 +18,60 @@ final class TelemetryService {
         var verySlowInterval: TimeInterval = 3.0
     }
 
+    /// 一轮采集的标准 PID 读数。轮末一次性落地，避免每个 PID 都触发一次 SwiftUI 刷新。
+    struct SampleBatch {
+        let pid: UInt8
+        let value: Double
+    }
+
+    /// ISO-TP 单帧最多 7 个数据字节，扣掉响应模式字节 0x41，剩 6 字节给「PID 回显 + 数据」。
+    private static let batchByteBudget = 6
+
+    /// 按单帧字节预算把 PID 分组：一组一条 `01` 命令批量读。
+    /// 例：fast [0D,0C] 成本 (1+1)+(1+2)=4 ≤6 → 一条 `010D0C` 拿回车速+转速。
+    private static func chunkPIDs(_ pids: [UInt8]) -> [[UInt8]] {
+        var groups: [[UInt8]] = []
+        var current: [UInt8] = []
+        var used = 0
+        for pid in pids {
+            let cost = 1 + (PIDCatalog.dataLengths[pid] ?? 1)
+            if used + cost > batchByteBudget, !current.isEmpty {
+                groups.append(current)
+                current = []
+                used = 0
+            }
+            current.append(pid)
+            used += cost
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+
     /// 用 0100 / 0120 / ... 位图问出 ECU 真正支持哪些 PID。
+    /// 位图最低位（对应 base+0x20）为 1 才继续下一段——车不支持的段不再白等 1.5s 超时。
     func discoverSupported(session: ELM327Session) async -> Set<UInt8> {
         var result = Set<UInt8>()
         for base: UInt8 in [0x00, 0x20, 0x40, 0x60, 0x80, 0xA0] {
             if Task.isCancelled { return result }
             guard let raw = try? await session.send(String(format: "01%02X", base), timeout: 1.5) else { continue }
-            if let set = ELMResponseParser.parseSupportedMask(raw, base: base) {
-                result.formUnion(set)
-            } else if base == 0x00 {
-                // 第一条位图都拿不到：多半是适配器/协议有问题，直接交给上层报错
-                return []
+            guard let set = ELMResponseParser.parseSupportedMask(raw, base: base) else {
+                if base == 0x00 { return [] }   // 第一段就没响应：适配器/协议有问题，交给上层报错
+                continue                        // 后续段解析失败只是跳过，不影响其它段
             }
+            result.formUnion(set)
+            // 唯一的安全截断信号：读到有效位图、且最低位为 0 → 没有下一段。
+            // 超时/解析失败一律 continue，避免误丢后面真实支持的 PID。
+            if !set.contains(base + 0x20) { break }
         }
         return result
     }
 
     /// 持续轮询。返回 nil 表示被正常取消；返回 Error 表示链路连续失败，需要上层断开/重连。
+    /// 标准 PID 走多 PID 批量查询（失败自动降级逐条），厂商 UDS DID 仍每轮串行读一个。
     func poll(session: ELM327Session,
               supported: Set<UInt8>,
               config: Config = Config(),
-              onSample: @escaping @MainActor (UInt8, Double, [UInt8]) -> Void,
+              onSamples: @escaping @MainActor ([SampleBatch]) -> Void,
               onCycle: @escaping @MainActor (TimeInterval) -> Void,
               onVendor: (@MainActor (VendorTelemetryService.Snapshot) -> Void)? = nil) async -> Error? {
 
@@ -46,6 +79,9 @@ final class TelemetryService {
         var lastSlow = Date.distantPast
         var lastVerySlow = Date.distantPast
         var consecutiveThrows = 0
+        var lastError: Error?
+        /// 批量查询是否可用。克隆固件若不支持多 PID，第一轮失败后永久降级为逐条。
+        var batchEnabled = true
 
         while !Task.isCancelled {
             let cycleStart = Date()
@@ -64,22 +100,58 @@ final class TelemetryService {
                 lastVerySlow = now
             }
 
-            for pid in due {
-                if Task.isCancelled { return nil }
+            var batch: [SampleBatch] = []
+
+            func sendSingle(_ pid: UInt8) async throws {
                 let cmd = String(format: "01%02X", pid)
-                do {
-                    let raw = try await session.send(cmd, timeout: 1.5)
-                    consecutiveThrows = 0
-                    if let dict = ELMResponseParser.parseMode01(raw, lengths: PIDCatalog.dataLengths),
-                       let bytes = dict[pid],
-                       let def = PIDCatalog.byID[pid] {
-                        onSample(pid, def.decode(bytes), bytes)
+                let raw = try await session.send(cmd, timeout: 1.5)
+                consecutiveThrows = 0
+                if let dict = ELMResponseParser.parseMode01(raw, lengths: PIDCatalog.dataLengths),
+                   let bytes = dict[pid],
+                   let def = PIDCatalog.byID[pid] {
+                    batch.append(SampleBatch(pid: pid, value: def.decode(bytes)))
+                }
+                // NO DATA / 7F / 解析不到：本次跳过，靠时间戳自然过期，UI 显示「—」
+            }
+
+            for group in Self.chunkPIDs(due) {
+                if Task.isCancelled { return nil }
+
+                if group.count > 1 && batchEnabled {
+                    let cmd = "01" + group.map { String(format: "%02X", $0) }.joined()
+                    var batchOK = false
+                    do {
+                        let raw = try await session.send(cmd, timeout: 1.5)
+                        consecutiveThrows = 0
+                        if let dict = ELMResponseParser.parseMode01(raw, lengths: PIDCatalog.dataLengths),
+                           !dict.isEmpty {
+                            for (pid, bytes) in dict {
+                                if let def = PIDCatalog.byID[pid] {
+                                    batch.append(SampleBatch(pid: pid, value: def.decode(bytes)))
+                                }
+                            }
+                            batchOK = true
+                        }
+                    } catch {
+                        consecutiveThrows += 1
+                        lastError = error
                     }
-                    // NO DATA / 7F / 解析不到：本次跳过，靠时间戳自然过期，UI 显示“—”
-                } catch {
-                    consecutiveThrows += 1
-                    if consecutiveThrows >= 5 {
-                        return error
+                    if !batchOK {
+                        // 适配器不支持多 PID（或本轮批量无响应）：降级并逐条补发这一组
+                        batchEnabled = false
+                    }
+                }
+
+                if group.count == 1 || !batchEnabled {
+                    for pid in group {
+                        if Task.isCancelled { return nil }
+                        do {
+                            try await sendSingle(pid)
+                        } catch {
+                            consecutiveThrows += 1
+                            lastError = error
+                        }
+                        if consecutiveThrows >= 5 { return lastError }
                     }
                 }
             }
@@ -92,8 +164,10 @@ final class TelemetryService {
                 onVendor(snap)
             }
 
-            let spent = Date().timeIntervalSince(cycleStart)
-            onCycle(max(spent, 0.001))
+            // 轮末一次性落地：把一轮 N 个 PID 的 @Published 刷新合并为 1 次。
+            onSamples(batch)
+            let spent = max(Date().timeIntervalSince(cycleStart), 0.001)
+            onCycle(spent)
             if spent < 0.04 {
                 try? await Task.sleep(nanoseconds: UInt64((0.04 - spent) * 1_000_000_000))
             }

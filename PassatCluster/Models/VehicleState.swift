@@ -88,6 +88,8 @@ struct VendorSignals: Equatable {
     var hvSoc: Double? = nil
     /// 纯电续航 km
     var elecRange: Double? = nil
+    /// 燃油续航 km（仪表 22 1008 raw×670/563，随油量动态变化）
+    var fuelRange: Double? = nil
     /// 自动驻车（Auto Hold）激活：停车保持时点亮，起步自动解除
     var autoHold: Bool? = nil
     /// 方向盘转角（度，右转为正；来源 EPS/G85，UDS 待实车定 DID）
