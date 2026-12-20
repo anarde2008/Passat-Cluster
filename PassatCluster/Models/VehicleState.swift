@@ -29,7 +29,6 @@ struct Telemetry: Equatable {
     var speed: Double? { value(0x0D) }
     var rpm: Double? { value(0x0C) }
     var coolant: Double? { value(0x05, fresh: 6) }
-    var voltage: Double? { value(0x42, fresh: 6) }
     var ambient: Double? { value(0x46, fresh: 15) }
     var fuelLevel: Double? { value(0x2F, fresh: 8) }
     var odometerKm: Double? { value(0xA6, fresh: 15) }
@@ -96,12 +95,6 @@ struct VendorSignals: Equatable {
     var brakePedal: Double? = nil
     /// 方向盘转角（度，右为正；712→77C 22 1812 实车定表）
     var steeringAngle: Double? = nil
-    /// 12V 电池电流 A（网关 2A09）
-    var batteryCurrentA: Double? = nil
-    /// 发电机电流 A（网关 2A1C）
-    var generatorCurrentA: Double? = nil
-    /// 电池温度 °C（网关 2A0A）
-    var batteryTempC: Double? = nil
 
     static let unknown = VendorSignals()
 

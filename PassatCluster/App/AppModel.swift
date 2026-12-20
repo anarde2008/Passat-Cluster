@@ -366,7 +366,7 @@ final class AppModel: ObservableObject {
     private func applyVendor(_ snap: VendorTelemetryService.Snapshot) {
         let now = Date()
         // 新鲜度阈值按各字段读取节奏设定（见 VendorTelemetryService.readNext 的轮转频率）：
-        // 挡位每轮读→4s；SOC/温度/油量/12V 五轮一轮→15s；纯电续航12轮→30s；方向盘20轮→45s。
+        // 挡位每轮读→4s；SOC/车外温度/油量 四轮一轮→15s；纯电续航6轮→45s；方向盘隔轮→6s。电气组已移除。
         // 读失败或断连时超时写 nil，UI 显示「—」，绝不用旧值冒充实时数据。
         if let ambient = snap.ambientC, snap.fresh("ambientC", within: 15, now: now) {
             telemetry.samples[0x46] = Sample(value: ambient, time: now)
@@ -382,10 +382,6 @@ final class AppModel: ObservableObject {
         // 实时信号：每轮必读，门限放宽到 6s（容忍个别轮读取失败，不闪断）。
         v.steeringAngle = snap.fresh("steeringAngle", within: 6, now: now) ? snap.steeringAngle : nil
         v.brakePedal = snap.fresh("brakePedal", within: 6, now: now) ? snap.brakePedal : nil
-        // 电气组：8 轮一轮，门限 15s。
-        v.batteryCurrentA = snap.fresh("batteryCurrentA", within: 15, now: now) ? snap.batteryCurrentA : nil
-        v.generatorCurrentA = snap.fresh("generatorCurrentA", within: 15, now: now) ? snap.generatorCurrentA : nil
-        v.batteryTempC = snap.fresh("batteryTempC", within: 15, now: now) ? snap.batteryTempC : nil
         vendor = v
     }
 

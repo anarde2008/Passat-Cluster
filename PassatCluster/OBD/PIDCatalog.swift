@@ -49,8 +49,6 @@ enum PIDCatalog {
                decode: { Double($0[0]) * 256 + Double($0[1]) }, format: { String(format: "%.0f", $0) }),
         PIDDef(pid: 0x33, name: "大气压力", unit: "kPa", bytes: 1,
                decode: { Double($0[0]) }, format: { String(format: "%.0f", $0) }),
-        PIDDef(pid: 0x42, name: "控制模块电压", unit: "V", bytes: 2,
-               decode: { (Double($0[0]) * 256 + Double($0[1])) / 1000 }, format: { String(format: "%.1f", $0) }),
         PIDDef(pid: 0x46, name: "环境温度", unit: "°C", bytes: 1,
                decode: { Double($0[0]) - 40 }, format: { String(format: "%.0f", $0) }),
         PIDDef(pid: 0x49, name: "油门踏板位置", unit: "%", bytes: 1,

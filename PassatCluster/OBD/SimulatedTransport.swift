@@ -28,7 +28,7 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
     private let gearRatios: [Double] = [0, 7.2, 12.4, 18.5, 25.6, 33.5, 42.0]
     private let supported: Set<UInt8> = [
         0x01, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x1F, 0x21,
-        0x2F, 0x33, 0x42, 0x46, 0x49, 0x4D, 0x51, 0x5C, 0xA6
+        0x2F, 0x33, 0x46, 0x49, 0x4D, 0x51, 0x5C, 0xA6
     ]
 
     // MARK: - 生命周期
@@ -268,9 +268,6 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
             return [UInt8(clamp((fuel * 255 / 100).rounded(), 0, 255))]
         case 0x33:
             return [101]
-        case 0x42:
-            let v = Int(((14.15 + (speed < 1 ? -0.05 : 0)) * 1000).rounded())
-            return [UInt8(v >> 8), UInt8(v & 0xFF)]
         case 0x46:
             return [58] // 18°C
         case 0x49:

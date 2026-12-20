@@ -12,7 +12,7 @@ final class TelemetryService {
         var fast: [UInt8] = [0x0D, 0x0C]
         // 0x49 油门踏板位置（实车位图确认支持）：驾驶舱一级信号，进 medium 组 ~0.5s 刷新。
         var medium: [UInt8] = [0x11, 0x04, 0x49]
-        var slow: [UInt8] = [0x01, 0x05, 0x46, 0x42, 0x2F]
+        var slow: [UInt8] = [0x01, 0x05, 0x46, 0x2F]
         // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 odoTick），
         // 避免批量降级/分组把它挤掉导致「—」。
         var verySlow: [UInt8] = [0x1F, 0x33]
