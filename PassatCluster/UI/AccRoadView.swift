@@ -56,7 +56,7 @@ struct AccRoadView: View {
                 }
                 .padding(pad)
 
-                // 10 棵 3D 圣诞树：种在中间道路的两条白色车道线上（每侧 5 棵、远小近大）。
+                // 10 棵 3D 圣诞树：中轴压在中间道路的两条白色车道线上（每侧 5 棵、远小近大）。
                 // 纯黑底素材用 .screen 融合进暗场；每秒刷一次只为跟随 63s 相位收亮度，
                 // 不进 .animation 每帧重建，避免 10 张图拖慢真机帧率。
                 TimelineView(.periodic(from: .now, by: 1.0)) { tl in
@@ -419,8 +419,9 @@ struct AccRoadView: View {
     /// 「高级感」不是把参考图的彩球礼物一股脑堆上去，而是八条克制规则：
     /// 1. **不抢主体**：彩虹路仍是唯一高亮主体；两侧粒子亮度上限 0.55，越靠道路越淡；
     ///    树素材统一「墨绿 + 香槟金 / 酒红 / 银白 + 暖金灯串」，与卡片棕金主题同色温；
-    /// 2. **透视一致**：10 棵树的根部严格落在 `innerHalf(y)` 的两条白色车道线上，
+    /// 2. **透视一致**：10 棵树的中轴严格落在 `innerHalf(y)` 的两条白色车道线上，
     ///    与四条车道线共用同一灭点，远小近大、远端淡近端实、近处间距更大；
+    ///    尺度定为上一版的 70% 等比 × 80% 宽度压缩，避免树比路面还抢眼；
     /// 3. **真 3D 素材**：5 种树由用户给的 5 张实物图转成 3/4 俯视 3D 渲染、去掉木底座、
     ///    拉高树身、保留金属星/缎带蝴蝶结/彩球/松果/灯串，纯黑底用 .screen 融进暗场；
     ///    星/雪/气球仍是矢量笔画，不与 3D 树抢质感；
@@ -567,31 +568,35 @@ struct AccRoadView: View {
     private struct TreeSlot {
         let index: Int
         let asset: String
-        let x: CGFloat          // Canvas 内坐标，树根中心
-        let baseY: CGFloat      // Canvas 内坐标，树根（落在白色车道线上）
+        let x: CGFloat          // Canvas 内坐标，树中轴（正落在白色车道线上）
+        let baseY: CGFloat      // Canvas 内坐标，树根
         let height: CGFloat
         let width: CGFloat
         let alpha: CGFloat      // 远近景深：远处淡、近处实
     }
 
-    /// 每侧 5 棵、共 10 棵，树根严格落在 `innerHalf(y)` 的两条白色车道线上。
+    /// 每侧 5 棵、共 10 棵，树的中轴严格落在 `innerHalf(y)` 的两条白色车道线上。
     /// y 用 1.6 次幂排布 → 远处密、近处疏，符合单点透视下等间距物体的投影规律；
     /// 树高按同一透视系数 k 放大，与四条车道线共用灭点方向。
+    ///
+    /// 尺度按用户实车截图定标：先整体等比缩到上一版的 70%（高、宽同乘 0.70），
+    /// 再把宽度压到该结果的 80%（即宽 = 原宽 × 0.56），树更修长、与路面比例更协调。
     private static func treeSlots(w: CGFloat, h: CGFloat) -> [TreeSlot] {
         let cx = w * 0.5
         let ratio: CGFloat = 480.0 / 658.0
+        let uniformScale: CGFloat = 0.70
+        let widthSqueeze: CGFloat = 0.80
         var out: [TreeSlot] = []
         for side in [CGFloat(-1), 1] {
             for i in 0..<5 {
                 let f = CGFloat(pow(Double(i) / 4.0, 1.6))
                 let y = h * (0.13 + 0.73 * f)
                 let k = (y + 0.70 * h) / (0.70 * h)
-                let th = h * 0.115 * CGFloat(pow(Double(k), 0.90))
-                let tw = th * ratio
+                let th = h * 0.115 * CGFloat(pow(Double(k), 0.90)) * uniformScale
+                let tw = th * ratio * widthSqueeze
                 let whiteLine = w * 0.091 * k        // innerHalf(y)：白色车道线
-                // 树根只外偏 0.45 倍树宽：树冠最宽处的内缘刚好贴住白线，
-                // 既"种在白线上"，又不会侵入 rainbowHalf 的彩虹路边缘。
-                let x = cx + side * (whiteLine + tw * 0.45)
+                // 树的中轴（而非树冠内缘）正落在白线上，左右镜像严格对称。
+                let x = cx + side * whiteLine
                 let idx = out.count
                 // 每棵按自身种子从 5 种素材里随机取一种，固定下来，不每帧跳变。
                 let assets = ["Tree01", "Tree02", "Tree03", "Tree04", "Tree05"]
