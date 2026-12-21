@@ -163,6 +163,9 @@ final class NowPlayingService {
             }
         }
 
+        // 必须先完成所有 stored property 初始化，之后才能在 observer 里引用 self。
+        mrGetInfo = fn
+
         // 订阅 mediaremoted 的 Darwin 受控通知：只置一个 Bool，不做 Swift 并发操作。
         // 这是当前链路下唯一还没试过的一招 —— 若 mediaremoted 只对"订阅者"派发会话，
         // 订阅后 GetNowPlayingInfo 才可能拿到非空字典。回调不捕获 self，无生命周期风险。
@@ -179,7 +182,6 @@ final class NowPlayingService {
                     name, nil, .deliverImmediately)
             }
         }
-        mrGetInfo = fn
     }
 
     /// 是否收到过 mediaremoted 的受控通知（供诊断判定订阅是否生效）。
