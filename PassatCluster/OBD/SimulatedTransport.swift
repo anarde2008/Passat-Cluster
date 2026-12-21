@@ -21,13 +21,12 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
     private var rpm = 800.0
     private var gear = 1
     private var fuel = 66.0
-    private var coolant = 52.0
     private var odoBaseKm = 43210.5
 
     private let vin = "LSVAA2187L2000001"
     private let gearRatios: [Double] = [0, 7.2, 12.4, 18.5, 25.6, 33.5, 42.0]
     private let supported: Set<UInt8> = [
-        0x01, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x1F, 0x21,
+        0x01, 0x04, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x11, 0x1F, 0x21,
         0x2F, 0x33, 0x46, 0x4D, 0x51, 0x5C, 0xA6
     ]
 
@@ -37,7 +36,7 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
         guard !running else { return }
         running = true
         elapsedTotal = 0
-        speed = 0; rpm = 800; gear = 1; tripKm = 0; tripSeconds = 0; coolant = 52; fuel = 66
+        speed = 0; rpm = 800; gear = 1; tripKm = 0; tripSeconds = 0; fuel = 66
         timer = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 50_000_000)
@@ -159,7 +158,6 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
         }
         rpm += (targetRpm - rpm) * 0.22
 
-        coolant = min(90, 52 + elapsedTotal * 0.75)
         tripKm += speed / 3600.0 * dt
         fuel = max(8, 66 - tripKm * 0.035)
 
@@ -243,8 +241,6 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
             return [0x00, 0x07, 0x65, 0x00] // MIL 灭，0 个故障码
         case 0x04:
             return [UInt8(clamp((14 + rpm / 95).rounded(), 0, 255))]
-        case 0x05:
-            return [UInt8(clamp((coolant + 40).rounded(), 0, 255))]
         case 0x0B:
             return [UInt8(clamp((32 + rpm / 130).rounded(), 0, 255))]
         case 0x0C:
@@ -275,7 +271,7 @@ final class SimulatedTransport: NSObject, ObservableObject, OBDByteLink {
         case 0x51:
             return [1] // 汽油
         case 0x5C:
-            return [UInt8(clamp((coolant + 5 + 40).rounded(), 0, 255))]
+            return [90] // 机油温度（模拟器占位，非水温；本项未被采集）
         case 0xA6:
             let v = Int(((odoBaseKm + tripKm) * 10).rounded()) & 0xFFFFFFFF
             return [UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]

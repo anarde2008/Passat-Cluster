@@ -34,7 +34,6 @@ struct Telemetry: Equatable {
 
     var speed: Double? { value(0x0D) }
     var rpm: Double? { value(0x0C) }
-    var coolant: Double? { value(0x05, fresh: 6) }
     var ambient: Double? { value(0x46, fresh: 15) }
     var fuelLevel: Double? { value(0x2F, fresh: 8) }
     var odometerKm: Double? { value(0xA6, fresh: 15) }
@@ -51,11 +50,6 @@ struct Telemetry: Equatable {
     var dtcCount: Int? {
         guard let v = value(0x01, fresh: 8) else { return nil }
         return Int(v) & 0x7F
-    }
-
-    /// 冷却液温度是否过高（≥105°C 触发告警）。
-    var coolantHigh: Bool? {
-        coolant.map { $0 >= 105 }
     }
 }
 

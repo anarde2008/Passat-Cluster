@@ -15,7 +15,9 @@ final class TelemetryService {
         var medium: [UInt8] = [0x11, 0x04]
         /// 0x46 车外温度 / 0x2F 燃油液位由 UDS DID 写入同一槽位（applyVendor），
         /// 标准 PID 再读一遍纯属重复往返，删掉。
-        var slow: [UInt8] = [0x01, 0x05]
+        /// 0x05 冷却液温度（水温）用户 2026-12-21 明确不需要，全链路删除，
+        /// 慢组现在只剩故障灯 0x01，每轮又少一条往返。
+        var slow: [UInt8] = [0x01]
         // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 lastOdo），
         // 避免批量降级/分组把它挤掉导致「—」。
         var verySlow: [UInt8] = [0x1F, 0x33]

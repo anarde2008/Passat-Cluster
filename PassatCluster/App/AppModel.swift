@@ -5,6 +5,69 @@ import CoreBluetooth
 import UIKit
 import MediaPlayer
 
+// MARK: - 排版验收测试包开关（正式版只需改这一行）
+
+/// `isOn = true` 编译出来的就是「固定虚拟数据」测试包：
+/// 启动即把仪表盘上每一个显示槽位填满，数值恒定不变，方便截图核对
+/// 「下状态栏文字是否同大小 / 尾缀与总里程有没有被裁」。
+/// 不扫描蓝牙、不启动 ELM327 轮询、不刷新手机电量与媒体信息，
+/// 因此画面不会因为真值变化而闪烁，也不会出现偶然的「—」。
+/// 正式包把 `isOn` 改回 `false` 重新编译即可，其余代码零改动。
+private enum DemoBuild {
+    static let isOn = true
+
+    /// 总里程：用户指定值，显示为 "147,500 km"，用于验证 8.5fs 槽宽是否裁字。
+    static let odoKm: Double = 147500
+
+    /// 标准 PID 槽位（key = PID，value = 解码后的物理量）。
+    /// 0x01 故意给 0x82：MIL 亮 + 2 个故障码 → 左下指示灯有文字，
+    /// 可与两枚胶囊、总里程直接比字号（指示灯是下状态栏统一字号体系的一环）。
+    static func samples() -> [UInt8: Double] {
+        [
+            0x01: 0x82,      // 故障灯：MIL 亮 + 2 个故障码
+            0x0D: 68,        // 车速 km/h
+            0x0C: 2380,      // 转速 rpm
+            0x2F: 90.58,     // 油量 %（45.29L ÷ 50L 口径）
+            0x46: 8,         // 车外温度 °C
+            0xA6: odoKm      // 总里程 km
+        ]
+    }
+
+    /// 厂商信号：两枚胶囊的数值 + 尾缀。
+    /// 左尾缀 "42 Km"、右尾缀 "670 Km"（最长尾缀），一起压满 4.0fs 槽宽验收裁切。
+    static func vendor() -> VendorSignals {
+        var v = VendorSignals()
+        v.gearPosition = .D
+        v.gearNumber = 4            // 表盘显示 D4
+        v.hvSoc = 78               // 电量胶囊 "78%" / 尾缀 "42 Km"
+        v.elecRange = 42
+        v.fuelRange = 670          // 油量胶囊取 0x2F → "91%" / 尾缀 "670 Km"
+        v.autoHold = false
+        return v
+    }
+
+    static func phone() -> PhoneStatus {
+        PhoneStatus(batteryPercent: 87, isCharging: false, isLowPower: false)
+    }
+
+    /// -55 dBm → 蓝牙信号格 4 格满格，方便看颜色与阶梯设计。
+    static let rssi = -55
+
+    static func nowPlaying() -> NowPlayingInfo {
+        NowPlayingInfo(title: "晴天", artist: "周杰伦", album: "叶惠美",
+                       lyricLine: "说不上为什么", artwork: nil, isPlaying: true)
+    }
+
+    static func telemetry() -> Telemetry {
+        let now = Date()
+        var t = Telemetry()
+        for (pid, value) in samples() {
+            t.samples[pid] = Sample(value: value, time: now)
+        }
+        return t
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
 
@@ -70,13 +133,15 @@ final class AppModel: ObservableObject {
     private var vendorTask: Task<Void, Never>?
     private var scanTimeoutTask: Task<Void, Never>?
     private var phoneTask: Task<Void, Never>?
+    /// 测试包专用：定时给静态样本续时间戳，避免 fresh 门限把已填的槽位刷成「—」。
+    private var demoTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private var isMock = false
     private var probePaused = false
     private var lastTripTime: Date?
     private var lastTripSpeed: Double = 0
 
-    /// 双击时间触发的自动连接流程：扫描 → 发现 IOS-Vlink → 自动连接。
+    /// 长按圆盘触发的自动连接流程：扫描 → 发现 IOS-Vlink → 自动连接。
     private var autoConnectTask: Task<Void, Never>?
     private var autoConnectAttempted = false
 
@@ -133,6 +198,11 @@ final class AppModel: ObservableObject {
     }
 
     func onAppear() {
+        // 测试包：只注入固定虚拟数据，不激活蓝牙、不申请媒体权限、不启动任何轮询。
+        if DemoBuild.isOn {
+            startDemoFill()
+            return
+        }
         ble.activate()
         UIDevice.current.isBatteryMonitoringEnabled = true
         phone = PhoneStatus.snapshot()
@@ -164,6 +234,7 @@ final class AppModel: ObservableObject {
     // MARK: - 扫描
 
     func startScan() {
+        guard !DemoBuild.isOn else { return }   // 测试包不做任何蓝牙动作
         guard mode != .connecting else { return }
         ble.startScan()
         isScanning = true
@@ -182,13 +253,15 @@ final class AppModel: ObservableObject {
         scanTimeoutTask = nil
     }
 
-    // MARK: - 双击时间：自动扫描并连接 IOS-Vlink
+    // MARK: - 长按圆盘：自动扫描并连接 IOS-Vlink
 
-    /// 由顶栏时间双击触发：打开连接页 → 自动扫描 → 发现名为 IOS-Vlink 的适配器后自动连接。
+    /// 由圆盘长按 0.6s 触发：打开连接页 → 自动扫描 → 发现名为 IOS-Vlink 的适配器后自动连接。
     /// 已连接真实适配器时直接打开连接页查看，不重复连接。
     func startAutoConnectFlow() {
         showProbe = false
         showConnectSheet = true
+        // 测试包里长按圆盘只打开连接页看诊断，不扫描、不自动连蓝牙。
+        if DemoBuild.isOn { return }
         if isRealMode {
             // 已连着就只展示连接页，不做任何扫描/重连
             autoConnectTask?.cancel()
@@ -198,10 +271,12 @@ final class AppModel: ObservableObject {
         autoConnectAttempted = false
         startScan()
 
-        // 超时保护：20 秒内没扫到就停止自动搜索，连接页保持打开供手动选择。
+        // 超时保护：与 startScan() 的 12s 自动停扫对齐（留 0.5s 让停扫先落地）。
+        // 旧值 20s 会造成 8 秒空窗：扫描已停、连接页显示未扫描，错误提示却迟迟不来。
+        // 连接页保持打开供手动选择。
         autoConnectTask?.cancel()
         autoConnectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            try? await Task.sleep(nanoseconds: 12_500_000_000)
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.autoConnectTask = nil
@@ -253,6 +328,11 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() {
+        // 测试包不允许被连接页的「断开当前连接」清空：重新填满，保证随时可看排版。
+        if DemoBuild.isOn {
+            startDemoFill()
+            return
+        }
         stopPolling()
         teardownLink()
         probePaused = false
@@ -264,9 +344,46 @@ final class AppModel: ObservableObject {
         linkLatency = nil
     }
 
-    // MARK: - 演示模式
+    // MARK: - 演示模式 / 排版验收测试包
+
+    /// 把仪表盘上所有显示槽位一次性填满固定虚拟数据（测试包专用）。
+    /// 与 `startMock()` 的区别：后者跑 SimulatedTransport 动态驾驶曲线，数值一直在变，
+    /// 无法稳定核对字号与裁切；这里所有数值恒定，且不使用蓝牙/ELM327 链路。
+    private func startDemoFill() {
+        demoTask?.cancel()
+        demoTask = nil
+
+        mode = .mock
+        lastError = nil
+        telemetry = DemoBuild.telemetry()
+        vendor = DemoBuild.vendor()
+        phone = DemoBuild.phone()
+        rssi = DemoBuild.rssi
+        nowPlaying = DemoBuild.nowPlaying()
+        vin = "LSVAA2187L2000001"
+        adapterInfo = "排版验收测试包 · 固定虚拟数据（未连接蓝牙）"
+        supportedPIDs = Set(DemoBuild.samples().keys).union([0x00, 0x20, 0x40, 0x60, 0x80, 0xA0])
+        rateHz = 2.4
+        linkLatency = 0.12
+        bleConnectedName = "IOS-Vlink（虚拟）"
+        mediaDiagnostic = "测试包：媒体卡为固定虚拟数据；未连接蓝牙，也未查询 MediaRemote。"
+
+        // Telemetry.value(_:fresh:) / 故障灯用时间戳判新鲜度，静态样本若不续期，
+        // 8 秒后指示灯就会消失。每 0.5s 只刷新时间戳，数值一字不变。
+        demoTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.telemetry = DemoBuild.telemetry()
+            }
+        }
+    }
 
     func startMock() {
+        if DemoBuild.isOn {
+            startDemoFill()
+            return
+        }
         stopScan()
         stopPolling()
         teardownLink()

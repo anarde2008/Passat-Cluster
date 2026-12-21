@@ -23,8 +23,6 @@ enum PIDCatalog {
                format: { v in "MIL \((Int(v) & 0x80) != 0 ? "亮" : "灭") · \(Int(v) & 0x7F) 码" }),
         PIDDef(pid: 0x04, name: "发动机负荷", unit: "%", bytes: 1,
                decode: { Double($0[0]) * 100 / 255 }, format: { String(format: "%.0f", $0) }),
-        PIDDef(pid: 0x05, name: "冷却液温度", unit: "°C", bytes: 1,
-               decode: { Double($0[0]) - 40 }, format: { String(format: "%.0f", $0) }),
         PIDDef(pid: 0x0B, name: "进气歧管压力", unit: "kPa", bytes: 1,
                decode: { Double($0[0]) }, format: { String(format: "%.0f", $0) }),
         PIDDef(pid: 0x0C, name: "发动机转速", unit: "rpm", bytes: 2,

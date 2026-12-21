@@ -4,12 +4,12 @@ import UIKit
 /// 主仪表盘（横屏，基准 1132×520）。v3 布局：
 /// - 正中：转速表 + 车速/挡位（绝对居中；配色每日随机，轻点圆盘手动换下一个；底部大众标）
 /// - 圆盘上方两侧：转向灯箭头（仅亮起时显示）
-/// - 顶部三区（统一字号）：左=日期 / 手机电量 / 车外温度，中=时间，右=蓝牙信号强度
+/// - 顶部三区（统一字号）：左=日期 / 内嵌百分比的电池图标，中=时间（主题色），右=蓝牙信号格 / 车外温度
 /// - 左中：媒体卡（正方形 0.523h，居于左边界与圆盘正中；封面 → 歌名 → 歌手 → 歌词；默认占位 简单爱 / 周杰伦 / 说不上为什么）
 /// - 右中：ACC 示意动画（正方形 0.523h，居于圆盘与右边界正中；FSD 彩虹路，ACC 激活时点亮，无车道居中）
 /// - 表盘下方：细发光分割线（向上发散、跟随主题色、两端渐隐）
 /// - 底栏三区（统一字号）：左=灯光/警示图标（只显示已触发的），中=电量条+油量条，右=总里程
-/// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接面板**
+/// - 底部中间的连接/探测按钮与状态文字已移除；**长按圆盘 0.6s 打开连接页并自动连接 IOS-Vlink**
 struct DashboardView: View {
     @EnvironmentObject var model: AppModel
 
@@ -97,7 +97,7 @@ struct DashboardView: View {
                                center: .center, startRadius: 0, endRadius: max(w, h) * 0.62)
                     .ignoresSafeArea()
 
-                // 分割线：距界面底部固定 40pt（见 dividerY）。
+                // 分割线：距界面底部固定 60pt（见 dividerY）；状态栏中心距底 30pt。
                 // 放在表盘/卡片/胶囊下层：辉光向上延伸时会被这些元素自然遮挡，实现“遇到障碍物自动避让”。
                 GlowDivider()
                     .frame(width: w * 0.894, height: dividerBand)
@@ -109,14 +109,14 @@ struct DashboardView: View {
                     .position(x: w * 0.5, y: h * 0.5)
                     .contentShape(Circle())
                     .onTapGesture { model.cyclePalette(for: now) }
-                    // 底部连接/状态条已移除：长按圆盘 0.6s 打开连接面板（探测台在面板内进入）
-                    .onLongPressGesture(minimumDuration: 0.6) { model.showConnectSheet = true }
+                    // 长按圆盘 0.6s：打开连接页 + 自动扫描并连接 IOS-Vlink（用户定稿入口）。
+                    // 顶栏时间的双击手势已移除，时间回归纯展示。
+                    .onLongPressGesture(minimumDuration: 0.6) { model.startAutoConnectFlow() }
 
                 // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
                 // 整体下移 ≈12px（设计基准 520）：与 HTML 预览 top 10→22 同步，真机此前视觉偏高
                 TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient,
-                           palette: palette,
-                           onTimeDoubleTap: { model.startAutoConnectFlow() })
+                           palette: palette)
                     .frame(width: w * 0.958, height: h * 0.081)
                     .position(x: w * 0.5, y: h * 0.089)
 
@@ -147,7 +147,8 @@ struct DashboardView: View {
     }
 
     /// 指示灯装配：**只把“已触发”的灯放进数组**（未触发 / 未接入都不出现在界面）。
-    /// 仅保留标准 OBD 可得两项：故障灯（PID 01）、冷却液高温（PID 05，≥105°C）。
+    /// 用户 2026-12-21 明确不需要水温 → 冷却液温度（PID 0x05）从 UI 到采集全链路删除，
+    /// 现在仅剩标准 OBD 可得的故障灯（PID 01）。
     /// 转向灯 / 灯光 / 胎压 / 安全带 / 车门 / 手刹 / 双闪等厂商信号经实车验证 OBD 口不可得，
     /// 已从 UI 与数据模型移除；ACC 卡与音乐卡作为装饰保留（不显示状态真假）。
     private var telltales: [Telltale] {
@@ -157,9 +158,6 @@ struct DashboardView: View {
         if t.milOn == true {
             let n = t.dtcCount ?? 0
             list.append(Telltale(key: "mil", text: n > 0 ? "故障 \(n)" : "故障灯", color: ClusterTheme.amber))
-        }
-        if let c = t.coolant, c >= 105 {
-            list.append(Telltale(key: "coolant", text: "水温 \(Int(c.rounded()))°C", color: ClusterTheme.red))
         }
         return list
     }
@@ -229,12 +227,12 @@ private struct GlowEnvelopeShape: Shape {
     }
 }
 
-// MARK: - 底栏：方向盘胶囊 | 电量胶囊 | 油量胶囊 | 踏板双条，两端为指示灯 / 总里程
+// MARK: - 底栏：电量胶囊 | 油量胶囊（中轴镜像），两端为指示灯 / 总里程
 
-/// 四件元素（方向盘 / 电量 / 油量 / 踏板）**唯一共用**的胶囊外壳。
-/// 三层玻璃渐变 + 1px 外描边 + 0.6px 内高光，即电量/油量原先那套样式。
-/// 壳与内容分离：无数据时只让内容降透明度，边框仍是同一条轮廓线，
-/// 四枚胶囊在任何数据状态下看起来都是一套仪表。
+/// 两枚能量胶囊**唯一共用**的胶囊外壳（用户定稿：统一用电量/油量那套样式）。
+/// 三层玻璃渐变 + 1px 外描边 + 0.6px 内高光。
+/// 2026-12-21 方向盘/油门/刹车三信号已按用户要求整体删除，侧边两枚胶囊与对应
+/// UI 源文件一并移除，此处只剩两枚能量胶囊，居中且关于屏幕中轴严格镜像。
 struct ClusterChipShell<Content: View>: View {
     let width: CGFloat
     let height: CGFloat
@@ -261,16 +259,17 @@ struct ClusterChipShell<Content: View>: View {
     }
 }
 
-/// 底栏布局（2026-12-21 按用户手稿重排）：
-/// 方向盘转角移到电量胶囊**左侧**，油门/刹车移到油量胶囊**右侧**。
+/// 底栏布局（2026-12-21 最终态）：两枚能量胶囊关于屏幕中轴绝对镜像定位，
+/// 左端指示灯、右端总里程；不再有方向盘 / 踏板侧件（三信号已删）。
 ///
-/// 「高级感」在这里 = 四件元素共用一套视觉语法，而不是四个各自为政的补丁：
+/// 「高级感」在这里 = 一套视觉语法，而不是各自为政的补丁：
 /// 同高、同圆角、同玻璃渐变、同 1px 内高光、同字号体系、唯一强调色、无呼吸/闪烁动画。
 ///
-/// 所有几何只由 `fs = h * 0.51` 单一尺度推导，不再混用 `W * 比例` + `.fixedSize()`：
-/// 旧实现用 `chipW = W * 0.197` 定死外壳、内部却靠文字 `.fixedSize()` 撑开，
-/// 尾缀 "670 Km" 一出现就把内容挤出胶囊被 clipShape 裁掉 —— 即"胶囊尺寸变形"。
-/// 现在数值/条/尾缀三段宽度全部固定，有值无值只换文字、绝不换外形。
+/// 所有几何只由**单一 `fs`** 推导，且全栏文字都用这一个字号：
+/// 先按底栏高度给自然字号，再按"整行总共需要多少个 fs"用可用宽度反算上限，取两者较小值。
+/// 于是窄屏时是**整栏同步缩放**，绝不会出现以前那种
+/// 「里程缩到 0.72、胶囊内缩到 0.82、指示灯另算一套」的混杂字号。
+/// 尾缀/里程显示不全的根治办法是给足固定槽宽，不是事后缩字。
 struct BottomStats: View {
     let items: [Telltale]
     let odoKm: Double?
@@ -283,28 +282,30 @@ struct BottomStats: View {
         GeometryReader { geo in
             let h = geo.size.height
             let W = geo.size.width
-            // 字号 24px（原 15×1.6）：按放大后底栏高度(≈47)反算系数 0.51
-            let fs = max(14, h * 0.51)
+            // ── 全栏唯一字号 ──
+            // 高度上限：字号 24px（原 15×1.6），按放大后底栏高度(≈47)反算系数 0.51。
+            // 宽度上限：把整行占宽写成 fs 的倍数后反推，保证窄屏时全栏一起缩、不裁字。
+            //   指示灯 6.6 + 里程 8.5 + 两胶囊 (11.4×2 + 间隙 0.42) = 38.32 fs
+            let heightFs = max(14, h * 0.51)
+            let totalUnits: CGFloat = 6.6 + 8.5 + 11.4 * 2 + 0.42   // = 38.32
+            let fs = min(heightFs, W / totalUnits)
             let chipH = fs * 1.40
             let gapMain = fs * 0.42     // 两能量胶囊之间
-            // 删掉方向盘/踏板胶囊后腾出的宽度全部给两枚能量胶囊：
-            // 8.8 → 10.2 fs，尾缀段 2.4 → 3.1 fs，彻底解决「670...」被截断。
-            let energyW = fs * 10.2
+            let energyW = fs * 11.4
             let dE = gapMain / 2 + energyW / 2
             ZStack {
-                // 左：指示灯（只显示已触发的，贴左边界）
-                TelltaleArea(items: items)
-                    .frame(width: W * 0.14, height: h)
+                // 左：指示灯（只显示已触发的，贴左边界；字号由外部统一注入）
+                TelltaleArea(items: items, fontSize: fs)
+                    .frame(width: fs * 6.6, height: h)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-                // 右：总里程（贴右边界）。旧版 W*0.13 宽度不足，147,536 km 被截成
-                // 「147,53...」；扩到 0.18W 且允许缩字号，双保险保证完整显示。
+                // 右：总里程（贴右边界）。8.5 fs 足够容纳 "147,536 km"，
+                // 不再用 minimumScaleFactor 局部缩字号（那会让全栏字号不齐）。
                 Text(odoKm.map { Self.km($0) } ?? "—")
                     .font(ClusterTheme.rounded(fs, .heavy))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.72)
                     .foregroundStyle(.white)
-                    .frame(width: W * 0.18, alignment: .trailing)
+                    .frame(width: fs * 8.5, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
 
                 // 中式对称美学：两枚胶囊以屏幕中轴为镜做绝对定位。
@@ -323,20 +324,19 @@ struct BottomStats: View {
     }
 
     /// 一条电量/油量：数值 + 渐变条 + 续航尾缀。
-    /// **左右两段严格等宽（各 3.1 fs）、文字段内居中**：整组内容居中，且指示条中心
-    /// 恰好落在胶囊中心（0.81 + 3.1 + 0.24 + 1.9/2 = 5.10 = 10.2/2）。
-    /// 旧版左 2.0 / 右 2.6 不对称，条心偏左；2.4fs 版本又容不下「670 Km」被截断，
-    /// 现在扩到 3.1fs 并加 minimumScaleFactor，保持居中的同时彻底不裁字。
+    /// **左右两段严格等宽（各 4.0 fs）、文字段内居中、字号与全栏一致为 `fs`**：
+    /// 内容总宽 4.0 + 0.24 + 1.9 + 0.24 + 4.0 = 10.38 fs，
+    /// 在 11.4 fs 的壳内由 frame 自动居中留白 0.51 fs，于是指示条中心
+    /// 恰好落在胶囊中心（0.51 + 4.0 + 0.24 + 1.9/2 = 5.70 = 11.4/2）。
+    /// 4.0 fs 的槽宽按 "670 Km" / "100%" 的实际字宽给足，故不需要局部缩字号。
     private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat, chipH: CGFloat) -> some View {
-        let textFs = fs * 0.72
-        return ClusterChipShell(width: fs * 10.2, height: chipH) {
+        return ClusterChipShell(width: fs * 11.4, height: chipH) {
             HStack(spacing: fs * 0.24) {
                 Text(value.map { "\($0)%" } ?? "—")
-                    .font(ClusterTheme.rounded(textFs, .heavy))
+                    .font(ClusterTheme.rounded(fs, .heavy))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.82)
                     .foregroundStyle(.white)
-                    .frame(width: fs * 3.1, alignment: .center)
+                    .frame(width: fs * 4.0, alignment: .center)
                 ZStack(alignment: .leading) {
                     // 满量程槽底：同色 24% + 细描边，填充占比一眼可辨
                     Capsule()
@@ -353,11 +353,10 @@ struct BottomStats: View {
                 }
                 .frame(width: fs * 1.9, height: fs * 0.40)
                 Text(tail ?? "—")
-                    .font(ClusterTheme.rounded(textFs, .heavy))
+                    .font(ClusterTheme.rounded(fs, .heavy))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.82)
                     .foregroundStyle(tail == nil ? ClusterTheme.textDim.opacity(0.55) : ClusterTheme.green)
-                    .frame(width: fs * 3.1, alignment: .center)
+                    .frame(width: fs * 4.0, alignment: .center)
             }
         }
     }

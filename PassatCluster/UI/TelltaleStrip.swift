@@ -11,15 +11,16 @@ struct Telltale: Identifiable {
     var id: String { key }
 }
 
-/// 左下角指示灯区：警示类在前（主动刹车/盲区/胎压/安全带/车门/故障/水温），
-/// 其后是状态类（手刹/双闪/远光/近光/前雾/后雾）。按宽度自动换行，底部对齐。
+/// 左下角指示灯区：只显示已触发项（当前仅故障灯；水温已按用户要求删除）。
+/// 按宽度自动换行，底部对齐。
 struct TelltaleArea: View {
     let items: [Telltale]
+    /// 下状态栏统一字号，由 BottomStats 注入：指示灯与电量/油量/里程完全同字号。
+    let fontSize: CGFloat
 
     var body: some View {
         GeometryReader { geo in
-            // 指示灯属下状态栏：字号 ×1.6（0.038→0.061），与其他状态栏元素统一放大
-            let fs = max(14, geo.size.width * 0.061)
+            let fs = fontSize
             let rows = Self.pack(items, maxWidth: geo.size.width, fs: fs)
             TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                 let blinkOn = Int(ctx.date.timeIntervalSinceReferenceDate * 3.0) % 2 == 0
