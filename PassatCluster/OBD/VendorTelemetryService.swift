@@ -9,11 +9,11 @@ import Foundation
 /// - 车外温度    仪表 714→77E  22 220C   x/2 − 50
 /// - 燃油/续航   仪表 714→77E  22 1008   16bit 大端；油量%=raw×90.58/563，续航km=raw×670/563（锚点=45.29L÷50L）
 /// - 纯电续航    网关 710→77A  22 2AB4   ISO-TP 多帧，位16-31 = 0x0028（km）
-/// - 方向盘角度  ABS 712→77C  22 1812   有符号16bit ÷8°（2026-12-20 实车定表，动态验证通过）
-/// - 刹车踏板    ECM 7E0→7E8  22 105D   ×12207÷1e6 %，需 10 03 扩展会话，FFFF=0%（实车定表）
 ///
-/// 注：网关电气组（2A07 电压 / 2A09 电流 / 2A1C 发电机 / 2A0A 电池温度）用户明确不关注，
-///     2026-12-20 从 APP 整体移除：不再轮询、不再入快照，每轮少 4 条 UDS 指令。
+/// 注 1：网关电气组（2A07/2A09/2A1C/2A0A）用户明确不关注，2026-12-20 整体移除。
+/// 注 2：方向盘角度(1812)/刹车踏板(105D)/油门(0x49) 用户 2026-12-21 实车后判定无用，
+///       从 UI 到 DID 轮询全链路删除。刹车原本每奇数轮要额外发 4 条指令（含 10 03
+///       扩展会话），删掉后正好成为本轮「降延迟」最大一块收益。
 ///
 /// 关键约束：ELM327Session 单 pending，绝不能并发发指令。本服务不做自调度，
 /// 而是由 TelemetryService.poll 在每轮末尾串行调用 readNext()，一次只读一个 DID，
@@ -38,8 +38,6 @@ final class VendorTelemetryService {
         var fuelPct: Double?
         var fuelRangeKm: Double?
         var evRangeKm: Double?      // 纯电续航
-        var steeringAngle: Double?  // 方向盘转角（度，右为正；712→77C 22 1812）
-        var brakePedal: Double?     // 刹车踏板 0...100（7E0→7E8 22 105D）
 
         /// 字段是否仍然新鲜。
         func fresh(_ key: String, within seconds: TimeInterval, now: Date = Date()) -> Bool {
@@ -57,35 +55,34 @@ final class VendorTelemetryService {
         snapshot = Snapshot()
         cursor = 0
         slowTick = 0
-        ecmExtended = false
     }
 
-    /// 只放**慢信号** DID。实时信号（挡位/刹车/方向盘）每轮必读，不进此轮转。
+    /// 慢信号 DID 轮转槽（挡位单独直读，不进轮转）。
     private enum DIDKind: CaseIterable {
         case soc, gearCheck, ambient, fuel
     }
 
     private var cursor = 0
-    /// 低频计数：evRange 多帧每 12 轮读一次。
+    /// 本服务被调用的次数：纯电续航多帧每 6 次替代一次慢信号槽，不额外叠加。
     private var slowTick = 0
-    /// ECM 是否已进入扩展会话（刹车 105D 需要）。会话按 ECU 保持，断连 reset 时清零。
-    private var ecmExtended = false
 
-    /// 读下一个 DID（轮转），返回当前累计快照。由 poll 每轮调用一次，全程串行。
+    /// 读下一个 DID（轮转），返回当前累计快照。由 poll **隔轮**调用一次，全程串行。
     ///
-    /// 实时性分层（每轮串行指令数直接决定端到端延迟，故按「轮」错峰而非按秒）：
-    /// - 挡位：每轮必读；刹车/方向盘隔轮交替，两者始终保持跟手。
-    /// - 慢信号（SOC/挡位校验/车外温度/油量）：只在奇数轮读一次，4 类轮转 → 8 轮一循环。
-    ///   这几项变化极慢，隔轮读不影响观感，但每轮少 3 条指令（含 2 条 AT 寻址）。
-    /// - evRange(多帧)：每 6 轮一次。
+    /// 2026-12-21 延迟重构：用户实车测到约 2s 延迟，根因是每轮固定 3~4 条 UDS DID，
+    /// 每条 DID 前还有 2 条 AT 寻址、末尾 2 条 AT 恢复功能寻址，一轮 15+ 条 BLE 往返。
+    /// 现在一次调用严格只读「挡位 + 1 个槽位」：
+    /// - 挡位（7E1 3816）每次都读，保证换挡跟手；
+    /// - 慢信号 4 类轮转，一次只读一个；
+    /// - evRange 多帧每 6 次**替代**慢信号槽（旧实现是额外叠加，白多 10 条 AT）。
+    /// 配合 TelemetryService.poll 隔轮跳过本服务，平均往返数降到原来的约 1/3。
     func readNext(session: ELM327Session) async -> Snapshot {
+        await readGear(session)
+
         let tick = slowTick
-        await readGear(session)        // 7E1→7E9 3816，每轮
-        if tick % 2 == 0 {
-            await readSteering(session) // 712→77C 1812，偶数轮
+        slowTick += 1
+        if tick % 6 == 5 {
+            await readEV(session)      // 多帧，占用本轮唯一的慢槽
         } else {
-            await readBrake(session)    // 7E0→7E8 105D，奇数轮（内部管理扩展会话）
-            // ── 慢信号轮转：只占奇数轮，压低每轮平均指令数 ──
             let all = DIDKind.allCases
             let kind = all[cursor % all.count]
             cursor += 1
@@ -95,12 +92,6 @@ final class VendorTelemetryService {
             case .ambient:     await readAmbient(session)
             case .fuel:        await readFuel(session)
             }
-        }
-
-        // 低频：纯电续航多帧（读一次管 6 轮），门限 45s 远大于 6×cycle。
-        slowTick += 1
-        if slowTick % 6 == 0 {
-            await readEV(session)
         }
         return snapshot
     }
@@ -225,38 +216,4 @@ final class VendorTelemetryService {
         snapshot.evRangeKm = Double(km)
         snapshot.touch("evRangeKm")
     }
-
-    // MARK: - 实车定表的实时信号（2026-12-20）
-
-    /// 方向盘角度：712→77C 22 1812，有符号 16bit ÷8°（cargeek + 实车动态验证）。
-    /// 默认会话可读，无需扩展会话。合理性闸门 |角|≤720°，挡掉解析噪声。
-    private func readSteering(_ s: ELM327Session) async {
-        guard let d = await readSingle("712", "77C", "1812", s), d.count >= 2 else { return }
-        let raw = Int(d[0]) * 256 + Int(d[1])
-        let signed = raw >= 0x8000 ? raw - 0x10000 : raw
-        let deg = Double(signed) / 8.0
-        guard abs(deg) <= 720 else { return }
-        snapshot.steeringAngle = round(deg * 10) / 10
-        snapshot.touch("steeringAngle")
-    }
-
-    /// 刹车踏板：7E0→7E8 22 105D，×12207÷1e6 %，**必须扩展会话**。
-    /// 实车：默认会话返回 FFFF（无效），10 03 后踩住=0624→19.2%、松开=FFFF→0%。
-    /// 会话按 ECU 保持（ecmExtended），断连 reset 清零；保活靠每轮读取，超时会自动重进。
-    private func readBrake(_ s: ELM327Session) async {
-        await address("7E0", rx: "7E8", session: s)
-        if !ecmExtended {
-            _ = try? await s.send("1003", timeout: 1.0)
-            ecmExtended = true
-        }
-        guard let raw = try? await s.send("22105D", timeout: 1.2),
-              let d = ELMResponseParser.parseUDSData(raw, did: "105D"), d.count >= 2 else { return }
-        let v = Int(d[0]) * 256 + Int(d[1])
-        // FFFF = 踏板未踩（哨兵值），按 0% 处理；其余按官方公式，夹到 0...100。
-        let pct = v == 0xFFFF ? 0.0 : Double(v) * 12207.0 / 1_000_000.0
-        guard pct >= 0, pct <= 100 else { return }
-        snapshot.brakePedal = round(pct * 10) / 10
-        snapshot.touch("brakePedal")
-    }
-
 }

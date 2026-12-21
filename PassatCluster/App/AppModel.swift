@@ -136,8 +136,11 @@ final class AppModel: ObservableObject {
         ble.activate()
         UIDevice.current.isBatteryMonitoringEnabled = true
         phone = PhoneStatus.snapshot()
-        // MediaRemote 可用时不需要媒体库权限；仅回退到系统「音乐」App 时才申请
-        if nowPlayingService.needsMediaLibraryPermission {
+        // 实质修复（2026-12-21）：MediaRemote 框架能加载，但受 entitlement 门禁，
+        // 实际拿不到第三方 App 的歌名；回退链路（系统「音乐」App）**必须**申请媒体库权限。
+        // 旧代码只在框架加载失败时才申请，而框架一直加载成功 → 回退链路从未生效，
+        // 音乐卡因此永远停在占位内容。
+        if MPMediaLibrary.authorizationStatus() == .notDetermined {
             MPMediaLibrary.requestAuthorization { _ in }
         }
         if phoneTask == nil {
@@ -382,10 +385,8 @@ final class AppModel: ObservableObject {
         v.hvSoc = snap.hvSoc
         v.elecRange = snap.evRangeKm
         v.fuelRange = snap.fuelRangeKm
-        // 实时信号：隔轮读取（约 2 轮一次），8s 门限容忍多次偶发失败，不闪断。
+        // 挡位：隔轮读取，8s 门限容忍多次偶发失败，不闪断。
         v.gearPosition = snap.fresh("gear", within: 8, now: now) ? snap.gear : nil
-        v.steeringAngle = snap.fresh("steeringAngle", within: 8, now: now) ? snap.steeringAngle : nil
-        v.brakePedal = snap.fresh("brakePedal", within: 8, now: now) ? snap.brakePedal : nil
         vendor = v
     }
 

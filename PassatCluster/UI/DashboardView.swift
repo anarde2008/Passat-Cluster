@@ -90,9 +90,6 @@ struct DashboardView: View {
             let fuel = model.telemetry.last(0x2F)
             let ambient = model.telemetry.last(0x46)
             let odo = model.telemetry.last(0xA6)
-            // 油门踏板（PID 0x49）/ 刹车踏板（7E0 105D）/ 方向盘角度（712 1812）均已实车定表。
-            let throttle = model.telemetry.last(0x49)
-            let brake = v.brakePedal
 
             ZStack {
                 // 背景：中心偏主题色的极淡光
@@ -139,11 +136,7 @@ struct DashboardView: View {
                             fuelLevel: fuel,
                             hvSoc: v.hvSoc,
                             elecRange: v.elecRange,
-                            fuelRange: v.fuelRange,
-                            steeringAngle: v.steeringAngle,
-                            throttle: throttle,
-                            brake: brake,
-                            palette: palette)
+                            fuelRange: v.fuelRange)
                     .frame(width: w * 0.958, height: bottomBarHeight)
                     // 底栏整体正中位于分割线与界面底部之间。
                     .position(x: w * 0.5, y: bottomBarCenterY)
@@ -285,10 +278,6 @@ struct BottomStats: View {
     let hvSoc: Double?
     let elecRange: Double?
     let fuelRange: Double?
-    let steeringAngle: Double?
-    let throttle: Double?
-    let brake: Double?
-    let palette: DialPalette
 
     var body: some View {
         GeometryReader { geo in
@@ -298,33 +287,27 @@ struct BottomStats: View {
             let fs = max(14, h * 0.51)
             let chipH = fs * 1.40
             let gapMain = fs * 0.42     // 两能量胶囊之间
-            let gapSide = fs * 0.34     // 侧件与胶囊之间
-            let energyW = fs * 8.8
-            // 外侧两枚等宽（方向盘与踏板），才能与内侧两枚能量胶囊一起构成完全镜像。
-            let sideW = fs * 4.48
-            // 各胶囊中心到屏幕中轴的距离：内侧 dE、外侧 dS，左右取 ± 即为镜像。
+            // 删掉方向盘/踏板胶囊后腾出的宽度全部给两枚能量胶囊：
+            // 8.8 → 10.2 fs，尾缀段 2.4 → 3.1 fs，彻底解决「670...」被截断。
+            let energyW = fs * 10.2
             let dE = gapMain / 2 + energyW / 2
-            let dS = dE + energyW / 2 + gapSide + sideW / 2
             ZStack {
                 // 左：指示灯（只显示已触发的，贴左边界）
                 TelltaleArea(items: items)
                     .frame(width: W * 0.14, height: h)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-                // 右：总里程（贴右边界）
+                // 右：总里程（贴右边界）。旧版 W*0.13 宽度不足，147,536 km 被截成
+                // 「147,53...」；扩到 0.18W 且允许缩字号，双保险保证完整显示。
                 Text(odoKm.map { Self.km($0) } ?? "—")
                     .font(ClusterTheme.rounded(fs, .heavy))
                     .monospacedDigit()
+                    .minimumScaleFactor(0.72)
                     .foregroundStyle(.white)
-                    .frame(width: W * 0.13, alignment: .trailing)
+                    .frame(width: W * 0.18, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
 
-                // 中式对称美学：四枚胶囊逐一以屏幕中轴为镜做绝对定位，不用 HStack 流式排版。
-                // 旧 HStack 因外侧两件宽度不等（4.48 vs 3.4），整组「看起来居中」其实
-                // 电量/油量相对中轴偏了 0.54fs，方向盘/踏板中心也完全不镜像。
-                SteeringChip(angle: steeringAngle, palette: palette, fontSize: fs)
-                    .position(x: W / 2 - dS, y: h / 2)
-
+                // 中式对称美学：两枚胶囊以屏幕中轴为镜做绝对定位。
                 energyChip(value: hvSoc.map { Int($0.rounded()) },
                            tail: elecRange.map { "\(Int($0.rounded())) Km" },
                            tint: ClusterTheme.green, fs: fs, chipH: chipH)
@@ -334,27 +317,26 @@ struct BottomStats: View {
                            tail: fuelRange.map { "\(Int($0.rounded())) Km" },
                            tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, chipH: chipH)
                     .position(x: W / 2 + dE, y: h / 2)
-
-                PedalIndicators(throttle: throttle, brake: brake, fontSize: fs)
-                    .position(x: W / 2 + dS, y: h / 2)
             }
         }
         .lineLimit(1)
     }
 
     /// 一条电量/油量：数值 + 渐变条 + 续航尾缀。
-    /// **左右两段严格等宽（各 2.4 fs）、文字段内居中**：整组内容居中，且指示条中心
-    /// 恰好落在胶囊中心（0.81 + 2.4 + 0.24 + 1.9/2 = 4.40 = 8.8/2）。
-    /// 旧版左 2.0 / 右 2.6 不对称，条心偏左 0.3fs，在暗底上非常显眼。
+    /// **左右两段严格等宽（各 3.1 fs）、文字段内居中**：整组内容居中，且指示条中心
+    /// 恰好落在胶囊中心（0.81 + 3.1 + 0.24 + 1.9/2 = 5.10 = 10.2/2）。
+    /// 旧版左 2.0 / 右 2.6 不对称，条心偏左；2.4fs 版本又容不下「670 Km」被截断，
+    /// 现在扩到 3.1fs 并加 minimumScaleFactor，保持居中的同时彻底不裁字。
     private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat, chipH: CGFloat) -> some View {
         let textFs = fs * 0.72
-        return ClusterChipShell(width: fs * 8.8, height: chipH) {
+        return ClusterChipShell(width: fs * 10.2, height: chipH) {
             HStack(spacing: fs * 0.24) {
                 Text(value.map { "\($0)%" } ?? "—")
                     .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
+                    .minimumScaleFactor(0.82)
                     .foregroundStyle(.white)
-                    .frame(width: fs * 2.4, alignment: .center)
+                    .frame(width: fs * 3.1, alignment: .center)
                 ZStack(alignment: .leading) {
                     // 满量程槽底：同色 24% + 细描边，填充占比一眼可辨
                     Capsule()
@@ -373,8 +355,9 @@ struct BottomStats: View {
                 Text(tail ?? "—")
                     .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
+                    .minimumScaleFactor(0.82)
                     .foregroundStyle(tail == nil ? ClusterTheme.textDim.opacity(0.55) : ClusterTheme.green)
-                    .frame(width: fs * 2.4, alignment: .center)
+                    .frame(width: fs * 3.1, alignment: .center)
             }
         }
     }

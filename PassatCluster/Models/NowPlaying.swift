@@ -61,6 +61,24 @@ private final class NowPlayingRawCache: @unchecked Sendable {
     private let lock = NSLock()
     private var raw: CFDictionary?
     private var generation: UInt64 = 0
+    /// Darwin 通知到达标记：受控通知的 C 回调只置这个 Bool，不碰任何 Swift 并发原语。
+    private var changed = false
+
+    /// 由 Darwin 通知回调调用（纯 C 兼容）。
+    func markChanged() {
+        lock.lock()
+        changed = true
+        lock.unlock()
+    }
+
+    /// 主线程取走标记，用于诊断「通知是否真的派发给本进程」。
+    func consumeChanged() -> Bool {
+        lock.lock()
+        let c = changed
+        changed = false
+        lock.unlock()
+        return c
+    }
 
     /// C 回调调用：写入原始字典，generation 自增用于判定“这一轮是否收到新回调”。
     func store(_ dict: CFDictionary?) {
@@ -97,10 +115,19 @@ private final class NowPlayingRawCache: @unchecked Sendable {
 ///    但本项目是自签侧载（Sideloadly），可用。用 `dlopen` 动态加载，不产生链接期依赖。
 /// 2. 回退：系统「音乐」App（`MPMusicPlayerController.systemMusicPlayer`，需媒体库权限）。
 ///
-/// 事实边界：
-/// - **车机读 U 盘播放**：那是车机本地音源，音频不经过 iPhone，OBD / CarPlay 都不会把
-///   "车机在放什么"回传给手机 → 读不到（要显示只能改成 iPhone 播放，如把 U 盘歌曲拷进
-///   Everplay，或车机上用 CarPlay 的 Everplay）。
+/// 事实边界（2026-12-21 查证，**此前一直把它当代码 bug 修，这是错的**）：
+/// - **MediaRemote 是 entitlement-gated**：iOS 沙盒 App 必须在签名里带
+///   `com.apple.mediaremote.nowplaying` 才会被 mediaremoted 授予 Now Playing 信息；
+///   没有该权限时函数调用成功、通知也能注册，但**回调永远返回空字典且不报错**。
+///   免费 Apple ID + Sideloadly 生成的 provisioning profile 不含这个私有权限，
+///   所以 QQ 音乐 / 极空间等第三方 App 的歌名在这条链路上读不到 —— 不是解析 key 写错，
+///   也不是刷新不够快。要突破只能换能注入该权限的安装方式（TrollStore / 越狱）。
+/// - **当前唯一能立刻工作的路径**：系统「音乐」App（Apple Music / 导入的本地歌曲），
+///   走 `MPMusicPlayerController.systemMusicPlayer` 回退链路，且**必须申请媒体库权限**。
+///   旧代码只在 MediaRemote 框架加载失败时才申请权限，而框架其实一直加载成功，
+///   导致回退链路也从未生效 —— 这是本轮修掉的实质 bug。
+/// - **Darwin 通知订阅**：mediaremoted 的 Now Playing 变更通知同样为受控通知，
+///   订阅后再查询是当前链路下唯一还没试过的一招（见 init）。
 /// - **歌词**：系统 Now Playing 不提供时间轴歌词，`lyricLine` 恒为 nil，界面不显示歌词行。
 @MainActor
 final class NowPlayingService {
@@ -135,8 +162,28 @@ final class NowPlayingService {
                 reg(DispatchQueue.main)
             }
         }
+
+        // 订阅 mediaremoted 的 Darwin 受控通知：只置一个 Bool，不做 Swift 并发操作。
+        // 这是当前链路下唯一还没试过的一招 —— 若 mediaremoted 只对"订阅者"派发会话，
+        // 订阅后 GetNowPlayingInfo 才可能拿到非空字典。回调不捕获 self，无生命周期风险。
+        if let center = CFNotificationCenterGetDarwinNotifyCenter() {
+            let names = [
+                "kMRMediaRemoteNowPlayingInfoDidChangeNotification" as CFString,
+                "kMRMediaRemoteNowPlayingApplicationDidChangeNotification" as CFString
+            ]
+            for name in names {
+                CFNotificationCenterAddObserver(
+                    center,
+                    Unmanaged.passUnretained(self).toOpaque(),
+                    { _, _, _, _, _ in NowPlayingRawCache.shared.markChanged() },
+                    name, nil, .deliverImmediately)
+            }
+        }
         mrGetInfo = fn
     }
+
+    /// 是否收到过 mediaremoted 的受控通知（供诊断判定订阅是否生效）。
+    func consumeNotificationFlag() -> Bool { rawCache.consumeChanged() }
 
     /// MediaRemote 是否可用（可用时无需申请媒体库权限）
     var usesMediaRemote: Bool { mrGetInfo != nil }
@@ -149,6 +196,7 @@ final class NowPlayingService {
             diagnostic = "MediaRemote 框架不可用，回退系统音乐 App"
             return refreshSystemMusic()
         }
+        let notified = consumeNotificationFlag()
 
         // mediaremoted 首次响应常是空字典（会话刚建立），第二次才带真实曲目 → 最多两次尝试。
         for attempt in 0..<2 {
@@ -167,7 +215,9 @@ final class NowPlayingService {
                 guard updated else { continue }
                 // 空字典 → 本轮没拿到（可能是会话刚建立的空响应），跳出内层重试。
                 guard let dict = value, !dict.isEmpty else {
-                    diagnostic = "MediaRemote：回调空字典（mediaremoted 无 Now Playing 源）"
+                    diagnostic = "空字典：mediaremoted 拒绝下发 Now Playing\n"
+                        + "缺签名权限 com.apple.mediaremote.nowplaying（Sideloadly 免费签名不含）\n"
+                        + "受控通知=\(notified ? "已派发" : "未派发")｜用系统「音乐」App 放歌可立即显示"
                     gotEmpty = true
                     break
                 }
@@ -178,7 +228,8 @@ final class NowPlayingService {
                 break
             }
             if !gotEmpty {                // 回调根本没来：重试也无用
-                diagnostic = "MediaRemote：回调未到达（框架已加载，通知已注册）"
+                diagnostic = "回调未到达（框架已加载、通知已注册）\n"
+                    + "受控通知=\(notified ? "已派发" : "未派发")｜大概率仍为权限门禁"
                 break
             }
             if attempt == 0 {
@@ -217,7 +268,7 @@ final class NowPlayingService {
         let title = stringValue(dict, "Title")
         // 诊断始终更新，即使解析失败也要能看出"回调到底给了什么"。
         diagnostic = dict.isEmpty
-            ? "MediaRemote：回调空字典（系统当前无 Now Playing 源）"
+            ? "MediaRemote：回调空字典（权限门禁，非空源问题）"
             : "MediaRemote：\(dict.count) 项 | Title=\(title.isEmpty ? "无" : title) | keys=\(dict.keys.sorted().joined(separator: ","))"
         guard !title.isEmpty else { return .empty }
 
@@ -254,7 +305,9 @@ final class NowPlayingService {
         guard let item, state == .playing || state == .paused else {
             lastKey = ""
             cachedArtwork = nil
-            diagnostic = "系统音乐 App：无在播项目（媒体卡显示占位）"
+            diagnostic = "系统音乐 App：无在播项目\n"
+                + "腾讯/QQ音乐等第三方歌名需 com.apple.mediaremote.nowplaying 签名权限，当前免费签名不含；\n"
+                + "把歌放进系统「音乐」App（Apple Music / 导入本地）播放即可显示真实歌名"
             return .empty
         }
         diagnostic = "系统音乐 App：\(item.title ?? "?")（MediaRemote 无数据，回退生效）"

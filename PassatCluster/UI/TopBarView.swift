@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// 顶部信息条（全宽，三区排版，**所有文字统一字体 / 字号**，按用户初稿）：
-/// - 左：日期星期 · 手机电量（含充电图标）
+/// - 左：日期星期 · 手机电量（百分比**融入电池图标内部**，iPhone 状态栏同款）
 /// - 中：时间（正中）
-/// - 右：蓝牙信号格（仅 4 格，不显示 dBm）· 车外温度（最右）
+/// - 右：蓝牙信号格（仅 4 格，iPhone 状态栏同款）· 车外温度（最右）
 struct TopBarView: View {
     let now: Date
     let phone: PhoneStatus
@@ -24,31 +24,19 @@ struct TopBarView: View {
             let base = ClusterTheme.rounded(size, .heavy)
             ZStack {
                 HStack(spacing: 0) {
-                    // ── 左组：日期 / 手机电量 ──
+                    // ── 左组：日期 / 内嵌百分比的电池图标 ──
                     HStack(spacing: size * 0.85) {
                         Text(ClusterTheme.dateWeekdayFormatter.string(from: now))
                             .font(base)
                             .foregroundStyle(Color.white.opacity(0.96))
-                        HStack(spacing: size * 0.38) {
-                            Image(systemName: batterySymbol)
-                                .font(.system(size: size * 1.12, weight: .heavy))
-                                .foregroundStyle(batteryColor)
-                            Text(phone.batteryPercent.map { "\($0)%" } ?? "—%")
-                                .font(ClusterTheme.rounded(size, .heavy))
-                                .foregroundStyle(batteryColor)
-                                .monospacedDigit()
-                            if phone.isCharging {
-                                Image(systemName: "bolt.fill")
-                                    .font(.system(size: size * 0.62, weight: .heavy))
-                                    .foregroundStyle(ClusterTheme.green)
-                            }
-                        }
+                        PhoneBatteryGlyph(percent: phone.batteryPercent,
+                                          isCharging: phone.isCharging,
+                                          size: size)
                     }
 
                     Spacer(minLength: h * 0.2)
 
                     // ── 右组：蓝牙信号格 → 车外温度（最右）──
-                    // 方向盘 / 油门刹车已按用户要求移到底部状态栏（电量胶囊左 / 油量胶囊右）。
                     HStack(spacing: size * 0.9) {
                         SignalBars(bars: LinkQuality.bars(rssi))
                             .frame(width: size * 1.32, height: size * 0.86)
@@ -72,75 +60,111 @@ struct TopBarView: View {
         .lineLimit(1)
         .minimumScaleFactor(0.65)
     }
+}
 
-    private var batteryLow: Bool {
-        guard let p = phone.batteryPercent else { return false }
-        return p <= 20 && !phone.isCharging
+// MARK: - 手机电量：百分比融入电池图标
+
+/// iPhone 状态栏同款：白色电池外形 + 按比例填充 + 数字居中 + 右侧正极。
+/// 充电态填充绿、低电态填充红、常态填充白（数字随底色反向取色保证可读）。
+///
+/// 「高级感」在这里是**把两个元素合成一个**，而不是加装饰：
+/// 1. 去掉原来并排的「电池符号 + 90%」两件东西，信息密度减半、视觉只剩一个完整图形；
+/// 2. 数字与填充共用同一几何，天然对齐，不需要额外的对齐技巧；
+/// 3. 只保留两级语义色（绿=充电 / 红=低电），常态纯白与日期同色；
+/// 4. 描边、正极、圆角、字重全部按同一个 `size` 尺度推导，跟整条状态栏同源；
+/// 5. 无渐变、无发光、无动画，静止时就是一枚安静的仪器图标。
+private struct PhoneBatteryGlyph: View {
+    let percent: Int?
+    let isCharging: Bool
+    let size: CGFloat
+
+    private var w: CGFloat { size * 2.05 }
+    private var h: CGFloat { size * 0.98 }
+
+    private var fraction: CGFloat {
+        CGFloat(min(max(percent ?? 0, 0), 100)) / 100.0
     }
 
-    private var batterySymbol: String {
-        guard let p = phone.batteryPercent else { return "battery.0" }
-        switch p {
-        case 88...: return "battery.100"
-        case 63...: return "battery.75"
-        case 38...: return "battery.50"
-        case 13...: return "battery.25"
-        default: return "battery.0"
+    private var isLow: Bool { (percent ?? 100) <= 20 && !isCharging }
+
+    private var fillColor: Color {
+        if isCharging { return ClusterTheme.green }
+        if isLow { return ClusterTheme.red }
+        return Color.white.opacity(0.96)
+    }
+
+    /// 白色填充时用深色数字，绿/红填充时用白字。
+    private var numberColor: Color {
+        (isCharging || isLow) ? Color.white.opacity(0.98) : Color.black.opacity(0.84)
+    }
+
+    var body: some View {
+        HStack(spacing: w * 0.035) {
+            ZStack(alignment: .leading) {
+                // 未填充底槽
+                RoundedRectangle(cornerRadius: h * 0.24, style: .continuous)
+                    .fill(Color.white.opacity(0.10))
+                // 按比例自左填充
+                GeometryReader { g in
+                    RoundedRectangle(cornerRadius: h * 0.19, style: .continuous)
+                        .fill(fillColor)
+                        .frame(width: g.size.width * fraction)
+                }
+                // 百分比居中在电池内部
+                Text(percent.map { "\($0)" } ?? "—")
+                    .font(ClusterTheme.rounded(h * 0.64, .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(numberColor)
+                    .frame(width: w, alignment: .center)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: h * 0.24, style: .continuous)
+                    .stroke(Color.white.opacity(0.92), lineWidth: max(1.2, h * 0.085))
+            )
+            .frame(width: w, height: h)
+
+            // 正极
+            Capsule()
+                .fill(Color.white.opacity(0.92))
+                .frame(width: w * 0.055, height: h * 0.36)
+
+            // 充电闪电：独立于数字之外，避免挤占电池内部空间
+            if isCharging {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: size * 0.46, weight: .heavy))
+                    .foregroundStyle(ClusterTheme.green)
+            }
         }
-    }
-
-    /// 用户定稿：手机电量**非充电态**纯白（与日期一致）；**充电态恢复绿色**，
-    /// 电池图标 + 百分比 + 闪电三者同色。低电量保留红色安全语义。
-    private var batteryColor: Color {
-        if phone.isCharging { return ClusterTheme.green }
-        if batteryLow { return ClusterTheme.red }
-        return phone.batteryPercent == nil ? ClusterTheme.textDim : Color.white.opacity(0.96)
     }
 }
 
-/// 4 格 BLE 信号强度：精密仪器刻度式「发丝竖线」，底端对齐、高度成阶梯，整体居中。
-/// 点亮格纯白（与日期 `Color.white.opacity(0.96)` 完全一致），未点亮格淡白。
+// MARK: - 蓝牙信号格：iPhone 状态栏同款
+
+/// 4 根渐高圆角柱，底端严格对齐、等宽等距、整簇居中；点亮纯白，未点亮淡白。
+/// 用户给了 iPhone 信号格参考图，并明确否掉了上一版「发丝刻度线」：仪表上要的是
+/// 一眼可辨的实体信号格，而不是细到需要凑近看的刻度。
 ///
-/// 「高级感」= 与表盘刻度同源的细线语言 + 两级亮度 + 零装饰：
-/// 1. **同构**：线宽取 1.4~1.7pt 量级，跟转速表那一圈细刻度是同一种笔触，
-///    而不是手机状态栏那种粗柱子/圆角药丸 —— 仪表上不该出现系统控件感；
-/// 2. **秩序**：四根等宽、等距、底端严格对齐，高度 0.38→0.98 线性递增形成干净阶梯，
-///    一簇刻度在容器内水平居中，与右侧温度文字形成呼吸感的负空间；
-/// 3. **克制**：只有"亮 / 不亮"两级（0.96 / 0.14），不做渐变、不做发光、不做呼吸动画、
-///    不显示 dBm 数字、不加外框；彩色语义（绿/琥珀/红）全部去掉，用户明确不喜欢绿色；
-/// 4. **可读**：细而不弱，最高格与日期字高同量级，暗底上一眼能数出格数。
+/// 「高级感」的具体取舍：
+/// 1. **比例**：柱宽约容器 15.5%、间距约柱宽 0.42 倍，比系统图标更紧凑克制；
+/// 2. **阶梯**：高度 0.42 / 0.61 / 0.80 / 0.99 线性递增，形成干净的斜线轮廓；
+/// 3. **克制**：只有亮/不亮两级（0.96 / 0.18），无渐变、无发光、无呼吸动画、无 dBm 数字；
+/// 4. **同色**：点亮格与日期同为 `Color.white.opacity(0.96)`，全栏一个白度。
 struct SignalBars: View {
     let bars: Int
 
     var body: some View {
         GeometryReader { geo in
             let n = 4
-            // 发丝线宽 + 固定线距（约为线宽的 2.6 倍），整簇居中而非撑满容器
-            let w = max(1.4, geo.size.width * 0.052)
-            let gap = w * 2.6
+            let w = geo.size.width * 0.155
+            let gap = w * 0.42
             HStack(alignment: .bottom, spacing: gap) {
                 ForEach(0..<n, id: \.self) { i in
-                    Capsule()
-                        .fill(i < bars ? Color.white.opacity(0.96) : Color.white.opacity(0.14))
-                        .frame(width: w, height: geo.size.height * (0.38 + 0.20 * CGFloat(i)))
+                    RoundedRectangle(cornerRadius: w * 0.30, style: .continuous)
+                        .fill(i < bars ? Color.white.opacity(0.96) : Color.white.opacity(0.18))
+                        .frame(width: w, height: geo.size.height * (0.42 + 0.19 * CGFloat(i)))
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
-        }
-    }
-}
-
-/// 跟车距离档：5 根渐高的小条，点亮前 level 根（已无 UI 引用，配色同步去绿）。
-struct GapBars: View {
-    let level: Int
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<5, id: \.self) { i in
-                Capsule()
-                    .fill(i < level ? Color.white.opacity(0.96) : Color.white.opacity(0.18))
-                    .frame(width: 2.6, height: 4 + CGFloat(i) * 1.6)
-            }
         }
     }
 }

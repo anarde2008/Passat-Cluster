@@ -9,11 +9,13 @@ final class TelemetryService {
     private init() {}
 
     struct Config {
-        /// 0x49 油门踏板（实车位图确认支持）进 fast 组：与车速/转速同轮刷新，
-        /// 底栏踏板条才跟脚。会多拆出一组批量命令，但比"油门延迟 1~2 秒"值得。
-        var fast: [UInt8] = [0x0D, 0x0C, 0x49]
+        /// 用户 2026-12-21 删除油门/刹车/方向盘显示，0x49 油门 PID 同步移除，
+        /// fast 组重新回到「一条批量命令拿车速+转速」的最小成本。
+        var fast: [UInt8] = [0x0D, 0x0C]
         var medium: [UInt8] = [0x11, 0x04]
-        var slow: [UInt8] = [0x01, 0x05, 0x46, 0x2F]
+        /// 0x46 车外温度 / 0x2F 燃油液位由 UDS DID 写入同一槽位（applyVendor），
+        /// 标准 PID 再读一遍纯属重复往返，删掉。
+        var slow: [UInt8] = [0x01, 0x05]
         // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 lastOdo），
         // 避免批量降级/分组把它挤掉导致「—」。
         var verySlow: [UInt8] = [0x1F, 0x33]
@@ -90,6 +92,8 @@ final class TelemetryService {
         var lastOdo = Date.distantPast
         var consecutiveThrows = 0
         var lastError: Error?
+        /// 隔轮开关：厂商 UDS 只在偶数轮读，奇数轮完全留给标准 PID（车速/转速）。
+        var cycleIndex = 0
         /// 批量查询是否可用。克隆固件若不支持多 PID，第一轮失败后永久降级为逐条。
         var batchEnabled = true
 
@@ -187,13 +191,16 @@ final class TelemetryService {
                 }
             }
 
-            // 厂商 UDS DID：每轮串行读一个（内部累积快照），读完恢复功能寻址。
+            // 厂商 UDS DID：**隔轮才读**，另一轮只剩标准 PID 的 1~2 条命令。
+            // 旧实现每轮固定 3~4 条 DID + 每条 2 条 AT 寻址 + 2 条 AT 恢复，
+            // 一轮 15+ 次 BLE 往返 ≈ 2s，正是用户实测的延迟来源。
             // 不与标准 PID 并发，符合 ELM327Session 单 pending 约束。
-            if let onVendor {
+            if let onVendor, cycleIndex % 2 == 0 {
                 let snap = await VendorTelemetryService.shared.readNext(session: session)
                 await VendorTelemetryService.shared.restorePolling(session)
                 onVendor(snap)
             }
+            cycleIndex += 1
 
             // 轮末一次性落地：把一轮 N 个 PID 的 @Published 刷新合并为 1 次。
             onSamples(batch)

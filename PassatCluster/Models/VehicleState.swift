@@ -97,10 +97,6 @@ struct VendorSignals: Equatable {
     var fuelRange: Double? = nil
     /// 自动驻车（Auto Hold）激活：停车保持时点亮，起步自动解除
     var autoHold: Bool? = nil
-    /// 刹车踏板行程 0...100（7E0→7E8 22 105D 实车定表；nil 显示 —，不造假）
-    var brakePedal: Double? = nil
-    /// 方向盘转角（度，右为正；712→77C 22 1812 实车定表）
-    var steeringAngle: Double? = nil
 
     static let unknown = VendorSignals()
 
