@@ -299,6 +299,12 @@ struct BottomStats: View {
             let chipH = fs * 1.40
             let gapMain = fs * 0.42     // 两能量胶囊之间
             let gapSide = fs * 0.34     // 侧件与胶囊之间
+            let energyW = fs * 8.8
+            // 外侧两枚等宽（方向盘与踏板），才能与内侧两枚能量胶囊一起构成完全镜像。
+            let sideW = fs * 4.48
+            // 各胶囊中心到屏幕中轴的距离：内侧 dE、外侧 dS，左右取 ± 即为镜像。
+            let dE = gapMain / 2 + energyW / 2
+            let dS = dE + energyW / 2 + gapSide + sideW / 2
             ZStack {
                 // 左：指示灯（只显示已触发的，贴左边界）
                 TelltaleArea(items: items)
@@ -313,21 +319,24 @@ struct BottomStats: View {
                     .frame(width: W * 0.13, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
 
-                // 中：方向盘 | 电量 | 油量 | 踏板，整体以屏幕中线为轴居中
-                HStack(spacing: 0) {
-                    SteeringChip(angle: steeringAngle, palette: palette, fontSize: fs)
-                    Color.clear.frame(width: gapSide)
-                    energyChip(value: hvSoc.map { Int($0.rounded()) },
-                               tail: elecRange.map { "\(Int($0.rounded())) Km" },
-                               tint: ClusterTheme.green, fs: fs, chipH: chipH)
-                    Color.clear.frame(width: gapMain)
-                    energyChip(value: fuelLevel.map { Int($0.rounded()) },
-                               tail: fuelRange.map { "\(Int($0.rounded())) Km" },
-                               tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, chipH: chipH)
-                    Color.clear.frame(width: gapSide)
-                    PedalIndicators(throttle: throttle, brake: brake, fontSize: fs)
-                }
-                .position(x: W / 2, y: h / 2)
+                // 中式对称美学：四枚胶囊逐一以屏幕中轴为镜做绝对定位，不用 HStack 流式排版。
+                // 旧 HStack 因外侧两件宽度不等（4.48 vs 3.4），整组「看起来居中」其实
+                // 电量/油量相对中轴偏了 0.54fs，方向盘/踏板中心也完全不镜像。
+                SteeringChip(angle: steeringAngle, palette: palette, fontSize: fs)
+                    .position(x: W / 2 - dS, y: h / 2)
+
+                energyChip(value: hvSoc.map { Int($0.rounded()) },
+                           tail: elecRange.map { "\(Int($0.rounded())) Km" },
+                           tint: ClusterTheme.green, fs: fs, chipH: chipH)
+                    .position(x: W / 2 - dE, y: h / 2)
+
+                energyChip(value: fuelLevel.map { Int($0.rounded()) },
+                           tail: fuelRange.map { "\(Int($0.rounded())) Km" },
+                           tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, chipH: chipH)
+                    .position(x: W / 2 + dE, y: h / 2)
+
+                PedalIndicators(throttle: throttle, brake: brake, fontSize: fs)
+                    .position(x: W / 2 + dS, y: h / 2)
             }
         }
         .lineLimit(1)

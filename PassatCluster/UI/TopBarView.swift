@@ -40,7 +40,7 @@ struct TopBarView: View {
                             if phone.isCharging {
                                 Image(systemName: "bolt.fill")
                                     .font(.system(size: size * 0.62, weight: .heavy))
-                                    .foregroundStyle(ClusterTheme.green)
+                                    .foregroundStyle(Color.white.opacity(0.96))
                             }
                         }
                     }
@@ -89,14 +89,16 @@ struct TopBarView: View {
         }
     }
 
+    /// 用户定稿：手机电量一律纯白（与日期 `Color.white.opacity(0.96)` 一致），不再用绿色。
+    /// 仅低电量保留红色安全语义；这不是"绿色"。
     private var batteryColor: Color {
-        if phone.isCharging { return ClusterTheme.green }
         if batteryLow { return ClusterTheme.red }
-        return phone.batteryPercent == nil ? ClusterTheme.textDim : Color.white.opacity(0.92)
+        return phone.batteryPercent == nil ? ClusterTheme.textDim : Color.white.opacity(0.96)
     }
 }
 
-/// 4 格 BLE 信号条：≥3 格绿、2 格琥珀、1 格红、0 格全灰。
+/// 4 格 BLE 信号条：点亮格一律纯白（与日期同色），未点亮格淡白。
+/// 用户明确不喜欢顶栏绿色，故去掉 ≥3 格绿 / 2 格琥珀 / 1 格红的语义配色。
 struct SignalBars: View {
     let bars: Int
 
@@ -105,11 +107,10 @@ struct SignalBars: View {
             let n = 4
             let gap = geo.size.width * 0.09
             let w = (geo.size.width - gap * CGFloat(n - 1)) / CGFloat(n)
-            let tone: Color = bars >= 3 ? ClusterTheme.green : (bars == 2 ? ClusterTheme.amber : ClusterTheme.red)
             HStack(alignment: .bottom, spacing: gap) {
                 ForEach(0..<n, id: \.self) { i in
                     RoundedRectangle(cornerRadius: w * 0.28, style: .continuous)
-                        .fill(i < bars ? tone : Color.white.opacity(0.16))
+                        .fill(i < bars ? Color.white.opacity(0.96) : Color.white.opacity(0.16))
                         .frame(width: w, height: geo.size.height * (0.34 + 0.22 * CGFloat(i)))
                 }
             }
@@ -118,7 +119,7 @@ struct SignalBars: View {
     }
 }
 
-/// 跟车距离档：5 根渐高的小条，点亮前 level 根。
+/// 跟车距离档：5 根渐高的小条，点亮前 level 根（已无 UI 引用，配色同步去绿）。
 struct GapBars: View {
     let level: Int
 
@@ -126,7 +127,7 @@ struct GapBars: View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(0..<5, id: \.self) { i in
                 Capsule()
-                    .fill(i < level ? ClusterTheme.green : Color.white.opacity(0.18))
+                    .fill(i < level ? Color.white.opacity(0.96) : Color.white.opacity(0.18))
                     .frame(width: 2.6, height: 4 + CGFloat(i) * 1.6)
             }
         }

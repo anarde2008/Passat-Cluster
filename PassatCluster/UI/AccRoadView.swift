@@ -13,8 +13,8 @@ import Foundation
 ///   再「ACC 开启效果 / 动态彩虹路」60 秒，无限循环。不接真实 ACC 状态、不做状态文字。
 /// - 关闭效果：静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子、无车底彩色反光）；
 /// - 开启效果：彩虹全亮并向近处流动，车底反光随彩虹变色；
-/// - **两枚前照灯光斑常亮**：现实里关 ACC 不等于关大灯，因此光斑在两个相位都存在，
-///   只在关闭相位把亮度轻微收一档（不作出现/消失的跳变）。
+/// - **前照灯扇形光锥常亮**：现实里关 ACC 不等于关大灯。光从车头射出在地面铺开成
+///   一片近窄远宽的扇形渐变区（不是两个亮点），两个相位都存在，关闭相位只收一档亮度。
 /// - 不画车道居中或方向盘（本车只有 ACC、没有 LCC）。
 ///
 /// 循环相位以 `timeIntervalSinceReferenceDate` 为准，跨帧连续、不跳相位；
@@ -302,10 +302,10 @@ struct AccRoadView: View {
             }
         }
 
-        // 6) 前照灯投射：左右各一枚光斑（现实是两只大灯，不是一只）。
+        // 6) 前照灯扇形光锥：从车头射到地面的一片渐变发光区（不是两个亮点）。
         //    关 ACC 不等于关大灯 —— 两个相位都画，只把亮度收一档，切换瞬间不出现/消失。
-        drawHeadlights(&ctx, cx: cx, carW: carW, carH: carH,
-                       noseY: cy0, intensity: on ? 1.0 : 0.72)
+        drawHeadlightBeam(&ctx, cx: cx, carW: carW, carH: carH,
+                          noseY: cy0, intensity: on ? 1.0 : 0.72)
 
         // 7) 车底阴影
         ctx.drawLayer { l in
@@ -330,71 +330,74 @@ struct AccRoadView: View {
         }
     }
 
-    // MARK: - 前照灯双光斑
+    // MARK: - 前照灯扇形光锥
 
-    /// 左右各一枚投射光斑。`intensity` 仅做 0.72 ↔ 1.0 的轻微过渡，两个相位都不为 0。
+    /// 光从车头射出、在地面铺开成一片近窄远宽的扇形渐变区（用户手稿 2026-12-21）。
+    /// `intensity` 仅做 0.72 ↔ 1.0 的轻微过渡，ACC 两个相位都不为 0。
     ///
-    /// 「高级感」在这里不是加特效，而是**物理正确 + 极度克制**：
-    /// 1. **成对且对称**：位置严格对齐车头左右大灯（车宽 ±34%），关于车身中轴镜像，
-    ///    两枚核心之间留一道暗缝，才读得出"两只灯"而不是一团糊光；
-    /// 2. **光源与照度分离**：极小的灯芯钉在车头边缘（光源），大光斑落在车前路面（照度），
-    ///    中间用一层低能量冷白晕连接 —— 有因果，不是凭空一个亮圆；
-    /// 3. **三层平滑衰减**：晕 / 主斑 / 灯芯全部径向渐变 + blur，无硬边、无描边、无彩边；
-    ///    色温统一为冷白偏蓝，绝不借用彩虹色，避免和彩虹路抢视线；
-    /// 4. **透视与光型**：椭圆纵向拉长体现"向前投射"，晕心略向前且向外偏一点，
-    ///    形成真实大灯轻微外八的光型，而不是两个正圆贴纸；
-    /// 5. **不动**：取消原来的 sin 呼吸。仪表上只有有含义的东西该动，车灯常亮即常亮。
-    private static func drawHeadlights(_ ctx: inout GraphicsContext,
-                                      cx: CGFloat, carW: CGFloat, carH: CGFloat,
-                                      noseY: CGFloat, intensity: CGFloat) {
-        let dx = carW * 0.34                 // 左右灯位
-        let gy = noseY - carH * 0.20        // 光斑中心：车头前方路面
-        let rx = carW * 0.25                // 主斑水平半径（两斑之间留暗缝）
-        let ry = carH * 0.22                // 纵向拉长 → 向前投射
+    /// 手稿要求：**「光斑，渐变效果，地上最亮，越靠近车，亮度越低」**。
+    /// 所以纵向能量是「车头前缘低 → 前方地面最亮 → 远端渐隐到 0」的三段分布，
+    /// 而不是一个均匀亮块，更不是两个分离的亮点。
+    ///
+    /// 「高级感」= 物理正确 + 极度克制：
+    /// 1. **透视一致**：扇形两侧是单点透视的直线，与四条车道线共用同一灭点方向，
+    ///    近端约车宽 0.34、远端约中间车道半宽，光自然铺满本车道而不越线；
+    /// 2. **有因果**：光从车头边缘出发（车图压住起点），向前扩散、向前衰减，
+    ///    不是凭空悬浮在路面上的椭圆贴纸；
+    /// 3. **无硬边**：两层 blur（外晕 9 / 主体 4.5）+ 远端归零渐变 + 横向中心提亮，
+    ///    边界像真实光型一样化开，中间亮、两侧柔；
+    /// 4. **色温克制**：统一冷白偏蓝，不用纯白刺眼、不借彩虹色，照在彩虹路上是"提亮"而非"染色"；
+    /// 5. **不动**：无呼吸、无闪烁、无粒子，车灯常亮即常亮。
+    private static func drawHeadlightBeam(_ ctx: inout GraphicsContext,
+                                         cx: CGFloat, carW: CGFloat, carH: CGFloat,
+                                         noseY: CGFloat, intensity: CGFloat) {
+        let yNear = noseY - carH * 0.02      // 车头前缘（光锥起点）
+        let yFar  = noseY - carH * 0.66      // 光锥远端（渐隐边界）
+        let halfNear = carW * 0.34
+        let halfFar  = carW * 0.86
 
-        for side in [CGFloat(-1), 1] {
-            let x = cx + side * dx
-            let hx = x + side * carW * 0.05  // 晕心轻微外八
+        // 近窄远宽的扇形：单点透视直线，两侧与车道线同向张开
+        var beam = Path()
+        beam.move(to: CGPoint(x: cx - halfNear, y: yNear))
+        beam.addLine(to: CGPoint(x: cx - halfFar, y: yFar))
+        beam.addLine(to: CGPoint(x: cx + halfFar, y: yFar))
+        beam.addLine(to: CGPoint(x: cx + halfNear, y: yNear))
+        beam.closeSubpath()
 
-            // 第一层：大范围冷白照度晕（两灯的光在远处自然融合）
-            let haloRx = rx * 1.75, haloRy = ry * 1.55
-            ctx.drawLayer { l in
-                l.opacity = 0.40 * intensity
-                l.addFilter(.blur(radius: 6))
-                l.fill(Path(ellipseIn: CGRect(x: hx - haloRx, y: gy - haloRy,
-                                              width: haloRx * 2, height: haloRy * 2)),
-                       with: .radialGradient(
-                        Gradient(stops: [
-                            .init(color: Color(hex: 0xDCEEFF).opacity(0.34), location: 0),
-                            .init(color: Color(hex: 0xBBD8FF).opacity(0.13), location: 0.44),
-                            .init(color: Color(hex: 0x8FC4FF).opacity(0), location: 1)
-                        ]),
-                        center: CGPoint(x: hx, y: gy), startRadius: 0, endRadius: haloRx))
-            }
+        // 纵向能量：0=贴车头（低）→ 0.34=前方地面（最亮）→ 1=远端（归零）
+        let grad = Gradient(stops: [
+            .init(color: Color(hex: 0xE8F4FF).opacity(0.10), location: 0),
+            .init(color: Color(hex: 0xE8F4FF).opacity(0.42), location: 0.16),
+            .init(color: Color.white.opacity(0.74), location: 0.34),
+            .init(color: Color(hex: 0xDCEEFF).opacity(0.32), location: 0.62),
+            .init(color: Color(hex: 0xBBD8FF).opacity(0), location: 1)
+        ])
+        // 外层：更大更淡的照度晕，让扇形与暗路面自然衔接
+        ctx.drawLayer { l in
+            l.opacity = 0.38 * intensity
+            l.addFilter(.blur(radius: 9))
+            l.fill(beam, with: .linearGradient(grad,
+                                               startPoint: CGPoint(x: 0, y: yNear),
+                                               endPoint: CGPoint(x: 0, y: yFar)))
+        }
 
-            // 第二层：主光斑（中心不刺眼，边缘柔和归零）
-            ctx.drawLayer { l in
-                l.opacity = 0.92 * intensity
-                l.addFilter(.blur(radius: 1.5))
-                l.fill(Path(ellipseIn: CGRect(x: x - rx, y: gy - ry, width: rx * 2, height: ry * 2)),
-                       with: .radialGradient(
-                        Gradient(stops: [
-                            .init(color: Color.white.opacity(0.82), location: 0),
-                            .init(color: Color(hex: 0xE4F3FF).opacity(0.36), location: 0.40),
-                            .init(color: Color(hex: 0xBFE1FF).opacity(0), location: 1)
-                        ]),
-                        center: CGPoint(x: x, y: gy), startRadius: 0, endRadius: rx))
-            }
-
-            // 第三层：灯芯（光源锚点，紧贴车头边缘）
-            let kr = carW * 0.042
-            ctx.drawLayer { l in
-                l.opacity = intensity
-                l.addFilter(.blur(radius: 1.2))
-                l.fill(Path(ellipseIn: CGRect(x: x - kr, y: noseY + carH * 0.01 - kr * 0.7,
-                                              width: kr * 2, height: kr * 1.4)),
-                       with: .color(Color.white.opacity(0.72)))
-            }
+        // 主体：柔边 + 横向中心提亮（中间亮、两侧柔）
+        ctx.drawLayer { l in
+            l.opacity = 0.84 * intensity
+            l.addFilter(.blur(radius: 4.5))
+            l.fill(beam, with: .linearGradient(grad,
+                                               startPoint: CGPoint(x: 0, y: yNear),
+                                               endPoint: CGPoint(x: 0, y: yFar)))
+            l.blendMode = .sourceAtop
+            l.fill(Path(CGRect(x: cx - halfFar, y: yFar, width: halfFar * 2, height: yNear - yFar)),
+                   with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: Color.white.opacity(0), location: 0),
+                        .init(color: Color.white.opacity(0.13), location: 0.5),
+                        .init(color: Color.white.opacity(0), location: 1)
+                    ]),
+                    startPoint: CGPoint(x: cx - halfFar, y: 0),
+                    endPoint: CGPoint(x: cx + halfFar, y: 0)))
         }
     }
 }

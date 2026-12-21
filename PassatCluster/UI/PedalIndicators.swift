@@ -21,9 +21,10 @@ struct PedalIndicators: View {
     let brake: Double?
     let fontSize: CGFloat
 
-    private var width: CGFloat { fontSize * 3.4 }
+    /// 与方向盘胶囊等宽（4.48 fs）：外侧两件关于屏幕中轴严格镜像。
+    private var width: CGFloat { fontSize * 4.48 }
     private var height: CGFloat { fontSize * 1.40 }
-    private var trackWidth: CGFloat { fontSize * 2.56 }
+    private var trackWidth: CGFloat { fontSize * 3.64 }
     private var barHeight: CGFloat { fontSize * 0.36 }
 
     var body: some View {
@@ -37,7 +38,7 @@ struct PedalIndicators: View {
                            width: trackWidth, height: barHeight)
             }
             // 双条总高 0.36×2 + 0.24 = 0.96 fs，在 1.40 fs 壳内上下各留 0.22 fs；
-            // 条宽 2.56 fs 在 3.40 fs 壳内左右各留 0.42 fs。
+            // 条宽 3.64 fs 在 4.48 fs 壳内左右各留 0.42 fs（与方向盘胶囊同宽同节奏）。
         }
     }
 }
