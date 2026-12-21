@@ -118,6 +118,7 @@ final class AppModel: ObservableObject {
     // 页面开关
     @Published var showConnectSheet = false
     @Published var showProbe = false
+    @Published var showSettings = false
 
     // 圆盘配色：默认按日期每日随机；当日手动换色后记住（跨日自动失效）
     @Published private(set) var themeOverrideIndex: Int?

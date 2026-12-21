@@ -116,6 +116,17 @@ struct ConnectSheet: View {
                 .buttonStyle(.plain)
             }
 
+            // 设置页入口：与协议探测台同一层级，长按圆盘打开本页后点这里进入。
+            Button {
+                model.showSettings = true
+                model.showConnectSheet = false
+            } label: {
+                Label("显示设置", systemImage: "slider.horizontal.3")
+                    .font(ClusterTheme.rounded(12.5, .semibold))
+                    .foregroundStyle(ClusterTheme.green)
+            }
+            .buttonStyle(.plain)
+
             if let err = model.bleError ?? model.lastError, !err.isEmpty {
                 Text(err)
                     .font(ClusterTheme.rounded(11.5, .medium))

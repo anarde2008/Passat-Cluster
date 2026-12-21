@@ -5,11 +5,12 @@ struct RootView: View {
 
     private var coverBinding: Binding<Bool> {
         Binding(
-            get: { model.showConnectSheet || model.showProbe },
+            get: { model.showConnectSheet || model.showProbe || model.showSettings },
             set: { newValue in
                 if !newValue {
                     model.showConnectSheet = false
                     model.showProbe = false
+                    model.showSettings = false
                 }
             }
         )
@@ -24,6 +25,9 @@ struct RootView: View {
             .fullScreenCover(isPresented: coverBinding) {
                 if model.showProbe {
                     ProbeView()
+                        .environmentObject(model)
+                } else if model.showSettings {
+                    SettingsView()
                         .environmentObject(model)
                 } else {
                     ConnectSheet()

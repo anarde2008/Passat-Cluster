@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A7C31E90F5B2486D1E0B4F3A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9E5A14B7D38F2601A8B4E7D /* SettingsView.swift */; };
 		B1B9257BBEA314E3223A0E49 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99DA3169B14AE0C1D5E8E284 /* AppModel.swift */; };
 		B064D0ABE6F55ADFBB539273 /* PassatClusterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C741797FE659C120D40FEF18 /* PassatClusterApp.swift */; };
 		2F3CCB17876C5D4828C866E4 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A01F56928DFCE630027E76A /* RootView.swift */; };
@@ -59,6 +60,7 @@
 		9DA6C9895543A1067B192925 /* MediaCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCard.swift; sourceTree = "<group>"; };
 		695496917ADBBBA31E4D3D0A /* ProbeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProbeView.swift; sourceTree = "<group>"; };
 		C97083786AEFB662795AD46E /* TachometerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TachometerView.swift; sourceTree = "<group>"; };
+		C9E5A14B7D38F2601A8B4E7D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelltaleStrip.swift; sourceTree = "<group>"; };
 		4B843A9AD48C8BF60E558F6A /* TopBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopBarView.swift; sourceTree = "<group>"; };
 		CBBC6771EA1A930A7D0734A8 /* VWLogoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VWLogoView.swift; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 				DF9D46BD25DA402CF70EE730 /* DashboardView.swift */,
 				9DA6C9895543A1067B192925 /* MediaCard.swift */,
 				695496917ADBBBA31E4D3D0A /* ProbeView.swift */,
+				C9E5A14B7D38F2601A8B4E7D /* SettingsView.swift */,
 				C97083786AEFB662795AD46E /* TachometerView.swift */,
 				F27432B0C8A2DB8A597F32AA /* TelltaleStrip.swift */,
 				4B843A9AD48C8BF60E558F6A /* TopBarView.swift */,
@@ -276,6 +279,7 @@
 				8E533EFF042B41FB6B0B3098 /* DashboardView.swift in Sources */,
 				ABEF6588B68AF2873470BAAB /* MediaCard.swift in Sources */,
 				F146D112AD9603331785F2F0 /* ProbeView.swift in Sources */,
+				A7C31E90F5B2486D1E0B4F3A /* SettingsView.swift in Sources */,
 				954E222439C4494041EF241F /* TachometerView.swift in Sources */,
 				46EC0F030DEA0C5F3B3C16EE /* TelltaleStrip.swift in Sources */,
 				154723C9671E9EC387DFA2B2 /* TopBarView.swift in Sources */,

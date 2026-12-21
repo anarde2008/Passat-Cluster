@@ -25,6 +25,9 @@ import Foundation
 /// 状态只控制亮度，彩虹流动相位 `rbPhase` 独立恒定，所以切换瞬间不会闪一下。
 struct AccRoadView: View {
     let palette: DialPalette
+    /// 两个开关写在设置页，用 @AppStorage 与设置页共享同一份 UserDefaults，切页即时生效。
+    @AppStorage("accShowChristmasTrees") private var showTrees = true
+    @AppStorage("accShowSkyEffects") private var showSky = true
 
     /// 63 秒循环：0~3s 关闭，3~63s 开启。
     private static func displayState(at t: TimeInterval) -> ACCState {
@@ -51,7 +54,8 @@ struct AccRoadView: View {
                     let t = tl.date.timeIntervalSinceReferenceDate
                     let display = Self.displayState(at: t)
                     Canvas { ctx, size in
-                        Self.draw(&ctx, size: size, acc: display, t: t)
+                        Self.draw(&ctx, size: size, acc: display, t: t,
+                                  showTrees: showTrees, showSky: showSky)
                     }
                 }
                 .padding(pad)
@@ -59,21 +63,25 @@ struct AccRoadView: View {
                 // 10 棵 3D 圣诞树：中轴压在中间道路的两条白色车道线上（每侧 5 棵、远小近大）。
                 // 纯黑底素材用 .screen 融合进暗场；每秒刷一次只为跟随 63s 相位收亮度，
                 // 不进 .animation 每帧重建，避免 10 张图拖慢真机帧率。
-                TimelineView(.periodic(from: .now, by: 1.0)) { tl in
-                    let display = Self.displayState(at: tl.date.timeIntervalSinceReferenceDate)
-                    treeRow(canvasW: canvasW, canvasH: canvasH, pad: pad,
-                            dim: display == .off ? 0.80 : 1.0)
+                if showTrees {
+                    TimelineView(.periodic(from: .now, by: 1.0)) { tl in
+                        let display = Self.displayState(at: tl.date.timeIntervalSinceReferenceDate)
+                        treeRow(canvasW: canvasW, canvasH: canvasH, pad: pad,
+                                dim: display == .off ? 0.80 : 1.0)
+                    }
                 }
 
                 // 树上「亮晶晶」：叠在树层之上的一层小星芒，缓慢明暗、不爆闪
-                TimelineView(.animation) { tl in
-                    let t = tl.date.timeIntervalSinceReferenceDate
-                    Canvas { ctx, size in
-                        Self.drawSparkles(&ctx, size: size, t: t,
-                                          on: Self.displayState(at: t) != .off)
+                if showTrees {
+                    TimelineView(.animation) { tl in
+                        let t = tl.date.timeIntervalSinceReferenceDate
+                        Canvas { ctx, size in
+                            Self.drawSparkles(&ctx, size: size, t: t,
+                                              on: Self.displayState(at: t) != .off)
+                        }
                     }
+                    .padding(pad)
                 }
-                .padding(pad)
 
                 // 本车：用户提供的帕萨特 PHEV 高空俯视图（透明底），叠在 Canvas 之上
                 Image("CarTop")
@@ -142,7 +150,8 @@ struct AccRoadView: View {
         return stops
     }
 
-    private static func draw(_ ctx: inout GraphicsContext, size: CGSize, acc: ACCState?, t: TimeInterval) {
+    private static func draw(_ ctx: inout GraphicsContext, size: CGSize, acc: ACCState?, t: TimeInterval,
+                             showTrees: Bool, showSky: Bool) {
         let w = size.width
         let h = size.height
         let mode = acc ?? .off
@@ -337,10 +346,10 @@ struct AccRoadView: View {
                     with: .color(.black.opacity(0.82)))
         }
 
-        // 8) 路侧圣诞装扮 + 两侧天空粒子（替代旧版全屏随机粒子：
-        //    旧粒子 x 落在 0.08~0.92w，会飘进中间彩虹路，用户明确禁止）
+        // 8) 路侧圣诞装扮 + 全画面空中特效（两个开关独立控制各自整组绘制）
         drawChristmasSides(&ctx, w: w, h: h, cx: cx, t: t,
-                           on: on, active: active, rainbowHalf: rainbowHalf)
+                           on: on, active: active, rainbowHalf: rainbowHalf,
+                           showTrees: showTrees, showSky: showSky)
     }
 
     // MARK: - 前照灯扇形光锥
@@ -417,118 +426,132 @@ struct AccRoadView: View {
     // MARK: - 路侧圣诞装扮（白线上的 3D 树列 + 两侧天空粒子）
 
     /// 「高级感」不是把参考图的彩球礼物一股脑堆上去，而是八条克制规则：
-    /// 1. **不抢主体**：彩虹路仍是唯一高亮主体；两侧粒子亮度上限 0.55，越靠道路越淡；
-    ///    树素材统一「墨绿 + 香槟金 / 酒红 / 银白 + 暖金灯串」，与卡片棕金主题同色温；
+    /// 1. **不抢主体**：彩虹路仍是唯一高亮主体；空中粒子亮度上限约 0.5，
+    ///    只用香槟金 / 酒红 / 冷白，与卡片棕金主题同色温；
     /// 2. **透视一致**：10 棵树的中轴严格落在 `innerHalf(y)` 的两条白色车道线上，
     ///    与四条车道线共用同一灭点，远小近大、远端淡近端实、近处间距更大；
-    ///    尺度定为上一版的 70% 等比 × 80% 宽度压缩，避免树比路面还抢眼；
+    ///    尺度在上一版基础上**等比放大 150%**，宽度压缩比保持不变；
     /// 3. **真 3D 素材**：5 种树由用户给的 5 张实物图转成 3/4 俯视 3D 渲染、去掉木底座、
-    ///    拉高树身、保留金属星/缎带蝴蝶结/彩球/松果/灯串，纯黑底用 .screen 融进暗场；
+    ///    拉高树身、保留金属星/缎带蝴蝶结/彩球/松果/灯串；
+    ///    素材改为真透明 RGBA 后以默认混合绘制，树身不透明地盖住其下的白色车道线，
+    ///    形成「树种在线上」的正确遮挡，不再让白线从树底穿透；
     ///    星/雪/气球仍是矢量笔画，不与 3D 树抢质感；
-    /// 4. **确定性随机**：每棵树从 5 种素材里按自身种子取一种并固定下来，
-    ///    10 棵不重样又不每帧跳变（真每帧随机会变成闪烁噪点）；
-    /// 5. **硬隔离**：`guardHalf = 彩虹路边界 + 0.06w`，飘浮粒子的 x 都由
-    ///    `bandX(y,u)` 从侧带宽度反算，**绝无可能飘到中间道路上**；
-    /// 6. **不同步**：每个物体独立种子与速度，气球上升 / 星漂移 / 雪下落，看不到重复图案；
+    /// 4. **确定性随机**：每棵树从 5 种素材里按自身种子取一种并固定下来，不每帧跳变；
+    /// 5. **全画面分布**：气球 / 星 / 雪按分层 u 均匀铺满整个画布宽度（含中间道路上空），
+    ///    不再局限于道路两侧；
+    /// 6. **不同步**：每个物体独立种子与速度，气球上升 / 星漂移 / 雪下落；
     /// 7. **慢**：速度 0.008~0.032 /s，树上亮晶晶以 0.9 rad/s 缓慢明暗，无闪烁爆闪；
-    /// 8. **两相位连续**：ACC 关闭 3s 时装饰不消失，只整体收一档亮度，63s 循环不闪断。
+    /// 8. **两相位连续 / 开关无残影**：ACC 关闭 3s 时装饰不消失，只整体收一档亮度；
+    ///    树与空中特效各自独立开关，关闭时整组不绘制。
     private static func drawChristmasSides(_ ctx: inout GraphicsContext,
                                            w: CGFloat, h: CGFloat, cx: CGFloat,
                                            t: TimeInterval, on: Bool, active: Bool,
-                                           rainbowHalf: (CGFloat) -> CGFloat) {
+                                           rainbowHalf: (CGFloat) -> CGFloat,
+                                           showTrees: Bool, showSky: Bool) {
         let global: CGFloat = on ? (active ? 1.0 : 0.82) : 0.62
         let xMargin = w * 0.018
 
-        /// 侧带内边界到中轴的距离：彩虹路边界外再留 0.06w 的空白隔离带。
+        /// 路侧灯串专用：侧带内边界到中轴的距离，彩虹路边界外再留 0.06w。
         func guardHalf(_ y: CGFloat) -> CGFloat {
             rainbowHalf(min(max(y, 0), h)) + w * 0.06
         }
-        /// 左带宽度（右带镜像）：从画布边留白到隔离带外沿。
         func bandWidth(_ y: CGFloat) -> CGFloat { max(cx - guardHalf(y) - xMargin, 0) }
-        /// 侧带内归一化横向位置 u∈[0,1] → 实际 x。u=1 最靠近道路，但仍在隔离带之外。
+        /// 灯串沿侧带排布，u=1 最靠近道路（仍在隔离带之外）。
         func bandX(_ y: CGFloat, u: CGFloat, side: CGFloat) -> CGFloat {
             let lx = xMargin + (0.08 + 0.84 * min(max(u, 0), 1)) * bandWidth(y)
             return side < 0 ? lx : w - lx
         }
-        /// 越靠近彩虹路越淡，装饰不与主体争视线。
-        func edgeFade(_ u: CGFloat) -> CGFloat { 1.0 - 0.42 * u }
+        /// 空中特效：u∈[0,1] 映射到**整个画布宽度**，包含中间彩虹路上空。
+        func sceneX(_ u: CGFloat) -> CGFloat {
+            xMargin + (0.04 + 0.92 * min(max(u, 0), 1)) * (w - 2 * xMargin)
+        }
+        /// 分层 u：同类粒子按序号均匀铺开，再叠一点确定性抖动，避免聚成一团。
+        func spreadU(_ i: Int, _ count: Int, _ salt: Double) -> CGFloat {
+            (CGFloat(i) + 0.15 + 0.70 * CGFloat(noise(i, salt))) / CGFloat(count)
+        }
+        /// 只在画面最左右边缘略微收淡，中心不做任何衰减。
+        func edgeFade(_ u: CGFloat) -> CGFloat { 1.0 - 0.12 * abs(u - 0.5) * 2 }
 
         // 树底落地光：3D 树「种」在白线上需要一点与地面的接触感。
         // 用极淡暖金环境光而不是黑影 —— 暗场里黑影看不见，还会盖住白线。
-        for s in treeSlots(w: w, h: h) {
-            let r = s.width * 0.52
-            ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.baseY - s.height * 0.016,
-                                            width: r * 2, height: s.height * 0.032)),
-                     with: .color(Color(hex: 0xE8B968).opacity(0.13 * s.alpha * global)))
+        if showTrees {
+            for s in treeSlots(w: w, h: h) {
+                let r = s.width * 0.52
+                ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.baseY - s.height * 0.016,
+                                                width: r * 2, height: s.height * 0.032)),
+                         with: .color(Color(hex: 0xE8B968).opacity(0.13 * s.alpha * global)))
+            }
         }
 
         for side in [CGFloat(-1), 1] {
             let sd: Double = side < 0 ? 0 : 13.7
 
             // ① 路侧灯串：沿透视方向的一列暖金小点，不连线（连线会变成廉价灯带）
-            for k in 0..<10 {
-                let y = h * (0.09 + 0.076 * CGFloat(k))
-                let x = bandX(y, u: 0.95, side: side)
-                let r = w * (0.0018 + 0.0011 * CGFloat(k) / 9)
-                let a = (0.13 + 0.19 * CGFloat(k) / 9) * global
-                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                         with: .color(Color(hex: 0xFFD8A2).opacity(a)))
+            if showTrees {
+                for k in 0..<10 {
+                    let y = h * (0.09 + 0.076 * CGFloat(k))
+                    let x = bandX(y, u: 0.95, side: side)
+                    let r = w * (0.0018 + 0.0011 * CGFloat(k) / 9)
+                    let a = (0.13 + 0.19 * CGFloat(k) / 9) * global
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                             with: .color(Color(hex: 0xFFD8A2).opacity(a)))
+                }
             }
 
             // ② 10 棵 3D 树由 SwiftUI 树层绘制（见 treeRow），此处不重复画矢量树。
 
-            // ③ 气球：上升 + 轻微摆动 + 细线，两端淡入淡出
-            for i in 0..<2 {
-                let s = sd + Double(i) * 3.1
-                let u = CGFloat(noise(i, 1.3 + s))
-                let speed = 0.018 + 0.011 * noise(i, 2.9 + s)
-                let p = frac(noise(i, 5.7 + s) + t * speed)
-                let y = h * (1.08 - 1.28 * CGFloat(p))
-                let sway = CGFloat(sin(t * 0.55 + s)) * w * 0.006
-                let x = bandX(y, u: 0.10 + 0.72 * u, side: side) + sway
-                let fade = CGFloat(sin(Double.pi * p)) * edgeFade(u)
-                let r = w * (0.010 + 0.004 * CGFloat(noise(i, 8.1 + s)))
-                let op = (0.34 + 0.14 * CGFloat(noise(i, 9.3 + s))) * fade * global
-                let tint: UInt32 = noise(i, 11.2 + s) > 0.5 ? 0xE8C88A : 0xB85A50
-                ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.82, y: y - r,
-                                                width: r * 1.64, height: r * 2.1)),
-                         with: .color(Color(hex: tint).opacity(op)))
-                ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.48, y: y - r * 0.66,
-                                                width: r * 0.24, height: r * 0.62)),
-                         with: .color(Color.white.opacity(op * 0.55)))
-                var line = Path()
-                line.move(to: CGPoint(x: x, y: y + r * 1.1))
-                line.addLine(to: CGPoint(x: x + sway * 0.5, y: y + r * 2.5))
-                ctx.stroke(line, with: .color(Color(hex: 0xE8DCC4).opacity(op * 0.55)), lineWidth: 0.6)
-            }
+            if showSky {
+                // ③ 气球：上升 + 轻微摆动 + 细线，两端淡入淡出；全画面分层铺开
+                for i in 0..<3 {
+                    let s = sd + Double(i) * 3.1
+                    let u = spreadU(i, 3, 1.3 + s)
+                    let speed = 0.018 + 0.011 * noise(i, 2.9 + s)
+                    let p = frac(noise(i, 5.7 + s) + t * speed)
+                    let y = h * (1.08 - 1.28 * CGFloat(p))
+                    let sway = CGFloat(sin(t * 0.55 + s)) * w * 0.006
+                    let x = sceneX(u) + sway
+                    let fade = CGFloat(sin(Double.pi * p)) * edgeFade(u)
+                    let r = w * (0.010 + 0.004 * CGFloat(noise(i, 8.1 + s)))
+                    let op = (0.34 + 0.14 * CGFloat(noise(i, 9.3 + s))) * fade * global
+                    let tint: UInt32 = noise(i, 11.2 + s) > 0.5 ? 0xE8C88A : 0xB85A50
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.82, y: y - r,
+                                                    width: r * 1.64, height: r * 2.1)),
+                             with: .color(Color(hex: tint).opacity(op)))
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.48, y: y - r * 0.66,
+                                                    width: r * 0.24, height: r * 0.62)),
+                             with: .color(Color.white.opacity(op * 0.55)))
+                    var line = Path()
+                    line.move(to: CGPoint(x: x, y: y + r * 1.1))
+                    line.addLine(to: CGPoint(x: x + sway * 0.5, y: y + r * 2.5))
+                    ctx.stroke(line, with: .color(Color(hex: 0xE8DCC4).opacity(op * 0.55)), lineWidth: 0.6)
+                }
 
-            // ④ 四芒小星：极缓慢漂移 + 极缓慢明暗（不是闪烁）
-            for i in 0..<3 {
-                let s = sd + 20.1 + Double(i) * 2.7
-                let u = CGFloat(noise(i, 3.3 + s))
-                let p = frac(noise(i, 6.1 + s) + t * (0.008 + 0.010 * noise(i, 7.7 + s)))
-                let y = h * (0.04 + 0.74 * CGFloat(p))
-                let x = bandX(y, u: 0.14 + 0.70 * u, side: side)
-                    + CGFloat(sin(t * 0.40 + s)) * w * 0.004
-                let r = w * (0.0045 + 0.0035 * CGFloat(noise(i, 10.3 + s)))
-                let breathe = 0.72 + 0.28 * CGFloat(sin(t * 0.9 + s))
-                let op = 0.42 * CGFloat(sin(Double.pi * p)) * breathe * edgeFade(u) * global
-                ctx.fill(starPath(cx: x, cy: y, r: r),
-                         with: .color(Color(hex: 0xF3E2BC).opacity(op)))
-            }
+                // ④ 四芒小星：极缓慢漂移 + 极缓慢明暗（不是闪烁）
+                for i in 0..<4 {
+                    let s = sd + 20.1 + Double(i) * 2.7
+                    let u = spreadU(i, 4, 3.3 + s)
+                    let p = frac(noise(i, 6.1 + s) + t * (0.008 + 0.010 * noise(i, 7.7 + s)))
+                    let y = h * (0.04 + 0.74 * CGFloat(p))
+                    let x = sceneX(u) + CGFloat(sin(t * 0.40 + s)) * w * 0.004
+                    let r = w * (0.0045 + 0.0035 * CGFloat(noise(i, 10.3 + s)))
+                    let breathe = 0.72 + 0.28 * CGFloat(sin(t * 0.9 + s))
+                    let op = 0.42 * CGFloat(sin(Double.pi * p)) * breathe * edgeFade(u) * global
+                    ctx.fill(starPath(cx: x, cy: y, r: r),
+                             with: .color(Color(hex: 0xF3E2BC).opacity(op)))
+                }
 
-            // ⑤ 小雪花：六角简笔，缓慢下落 + 横向摆动
-            for i in 0..<3 {
-                let s = sd + 41.5 + Double(i) * 2.2
-                let u = CGFloat(noise(i, 2.2 + s))
-                let p = frac(noise(i, 4.4 + s) + t * (0.018 + 0.014 * noise(i, 8.8 + s)))
-                let y = h * (-0.08 + 1.22 * CGFloat(p))
-                let x = bandX(y, u: 0.10 + 0.76 * u, side: side)
-                    + CGFloat(sin(t * 0.62 + s)) * w * 0.005
-                let r = w * (0.0032 + 0.0026 * CGFloat(noise(i, 12.1 + s)))
-                let op = 0.40 * CGFloat(sin(Double.pi * p)) * edgeFade(u) * global
-                ctx.stroke(snowPath(cx: x, cy: y, r: r),
-                           with: .color(Color(hex: 0xCBE4FF).opacity(op)), lineWidth: 0.7)
+                // ⑤ 小雪花：六角简笔，缓慢下落 + 横向摆动
+                for i in 0..<4 {
+                    let s = sd + 41.5 + Double(i) * 2.2
+                    let u = spreadU(i, 4, 2.2 + s)
+                    let p = frac(noise(i, 4.4 + s) + t * (0.018 + 0.014 * noise(i, 8.8 + s)))
+                    let y = h * (-0.08 + 1.22 * CGFloat(p))
+                    let x = sceneX(u) + CGFloat(sin(t * 0.62 + s)) * w * 0.005
+                    let r = w * (0.0032 + 0.0026 * CGFloat(noise(i, 12.1 + s)))
+                    let op = 0.40 * CGFloat(sin(Double.pi * p)) * edgeFade(u) * global
+                    ctx.stroke(snowPath(cx: x, cy: y, r: r),
+                               with: .color(Color(hex: 0xCBE4FF).opacity(op)), lineWidth: 0.7)
+                }
             }
         }
     }
@@ -579,13 +602,13 @@ struct AccRoadView: View {
     /// y 用 1.6 次幂排布 → 远处密、近处疏，符合单点透视下等间距物体的投影规律；
     /// 树高按同一透视系数 k 放大，与四条车道线共用灭点方向。
     ///
-    /// 尺度按用户实车截图定标：先整体等比缩到上一版的 70%（高、宽同乘 0.70），
-    /// 再把宽度压到该结果的 80%（即宽 = 原宽 × 0.56），树更修长、与路面比例更协调。
+    /// 尺度按实车截图两轮定标：先整体等比缩到 70% 并把宽度压到 80%（形状更修长），
+    /// 再按用户要求整体**等比放大 150%**（高、宽同乘 1.50，形状不变）。
     private static func treeSlots(w: CGFloat, h: CGFloat) -> [TreeSlot] {
         let cx = w * 0.5
         let ratio: CGFloat = 480.0 / 658.0
-        let uniformScale: CGFloat = 0.70
-        let widthSqueeze: CGFloat = 0.80
+        let uniformScale: CGFloat = 1.05      // 0.70 × 1.50（等比放大，宽高同步）
+        let widthSqueeze: CGFloat = 0.80      // 保持上一轮的修长比例
         var out: [TreeSlot] = []
         for side in [CGFloat(-1), 1] {
             for i in 0..<5 {
@@ -609,10 +632,21 @@ struct AccRoadView: View {
         return out
     }
 
-    /// 树素材层：纯黑底 .screen 融合进暗场，静态合成，不随 .animation 每帧重绘。
+    /// 树素材层：真透明 RGBA + 默认混合，树身不透明地盖住其下的白色车道线，
+    /// 形成「树骑在白线上」的正确遮挡（旧的纯黑底 .screen 会让白线整段穿透树底）。
+    /// 静态合成，不随 .animation 每帧重绘。
     private func treeRow(canvasW: CGFloat, canvasH: CGFloat, pad: CGFloat, dim: CGFloat) -> some View {
         let slots = Self.treeSlots(w: canvasW, h: canvasH)
         return ZStack(alignment: .topLeading) {
+            // 极小的不透明接地暗块：压住树根处的白线，视觉上是树脚下的接触阴影。
+            ForEach(slots.indices, id: \.self) { idx in
+                let s = slots[idx]
+                Ellipse()
+                    .fill(Color(hex: 0x06080C))
+                    .frame(width: s.width * 0.24, height: max(2, s.height * 0.05))
+                    .position(x: s.x, y: s.baseY - s.height * 0.008)
+                    .opacity(min(1, s.alpha * dim + 0.25))
+            }
             ForEach(slots.indices, id: \.self) { idx in
                 let s = slots[idx]
                 Image(s.asset)
@@ -620,8 +654,8 @@ struct AccRoadView: View {
                     .interpolation(.high)
                     .frame(width: s.width, height: s.height)
                     .position(x: s.x, y: s.baseY - s.height / 2)
-                    .blendMode(.screen)
-                    .opacity(s.alpha * dim)
+                    // 不透明度下限 0.90：不把白线从树身里透出来，景深只做很轻的一档。
+                    .opacity(max(0.90, s.alpha * dim))
             }
         }
         .frame(width: canvasW, height: canvasH)
