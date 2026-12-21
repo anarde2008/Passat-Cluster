@@ -108,10 +108,12 @@ private struct PhoneBatteryGlyph: View {
                 }
                 // 百分比居中在电池内部
                 Text(percent.map { "\($0)" } ?? "—")
-                    // 与顶栏其余文字同字重（.heavy）：百分比是状态栏的主读数，不加粗会显得发虚。
-                    .font(ClusterTheme.rounded(h * 0.64, .heavy))
+                    // 百分比是状态栏主读数：字重直接拉到最粗的 .black，字号同步提一档，
+                    // 再加一层同色 0.6pt 微光晕让笔画略"胀"，避免小字号下仍显细。
+                    .font(ClusterTheme.rounded(h * 0.70, .black))
                     .monospacedDigit()
                     .foregroundStyle(numberColor)
+                    .shadow(color: numberColor.opacity(0.60), radius: 0.6)
                     .frame(width: w, alignment: .center)
             }
             .overlay(

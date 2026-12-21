@@ -43,7 +43,11 @@ struct TelltaleArea: View {
                         }
                     }
                 }
-                .frame(width: slotW, height: geo.size.height, alignment: .bottomLeading)
+                // 垂直居中（Alignment.leading 的垂直分量是 center）：
+                // 下状态栏整体中心距屏幕底固定 30px，指示灯胶囊必须与两枚能量胶囊、
+                // 总里程共用这条中心线。旧版 .bottomLeading 把胶囊压到容器底边，
+                // 视觉上比其它元素低了一截 —— 用户截图指出的正是这个偏移。
+                .frame(width: slotW, height: geo.size.height, alignment: .leading)
             }
         }
     }

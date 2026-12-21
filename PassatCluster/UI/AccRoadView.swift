@@ -11,6 +11,10 @@ import Foundation
 /// - 本车图片位于中间车道底部（Assets: CarTop），车底彩色反光随彩虹流动变色、车头前照光呼吸；
 /// - **装饰循环（2026-12-21 用户定稿）**：63 秒一轮，先「ACC 关闭效果」3 秒，
 ///   再「ACC 开启效果 / 动态彩虹路」60 秒，无限循环。不接真实 ACC 状态、不做状态文字。
+/// - **路侧圣诞（2026-12-21 第三轮）**：10 棵 3D 圣诞树种在中间道路的两条白色车道线上，
+///   每侧 5 棵按单点透视远小近大；每棵从 5 种「用户参考图 → 去木底座 / 拉高 / 略俯视 3D 渲染」的
+///   素材里确定性随机取一种；气球 / 小星 / 雪花只在道路两侧侧带内飘，绝不进入中间彩虹路；
+///   树上有缓慢明暗的亮晶晶星芒，树底有极淡暖金落地光。
 /// - 关闭效果：静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子、无车底彩色反光）；
 /// - 开启效果：彩虹全亮并向近处流动，车底反光随彩虹变色；
 /// - **前照灯扇形光锥常亮**：现实里关 ACC 不等于关大灯。光从车头射出在地面铺开成
@@ -48,6 +52,25 @@ struct AccRoadView: View {
                     let display = Self.displayState(at: t)
                     Canvas { ctx, size in
                         Self.draw(&ctx, size: size, acc: display, t: t)
+                    }
+                }
+                .padding(pad)
+
+                // 10 棵 3D 圣诞树：种在中间道路的两条白色车道线上（每侧 5 棵、远小近大）。
+                // 纯黑底素材用 .screen 融合进暗场；每秒刷一次只为跟随 63s 相位收亮度，
+                // 不进 .animation 每帧重建，避免 10 张图拖慢真机帧率。
+                TimelineView(.periodic(from: .now, by: 1.0)) { tl in
+                    let display = Self.displayState(at: tl.date.timeIntervalSinceReferenceDate)
+                    treeRow(canvasW: canvasW, canvasH: canvasH, pad: pad,
+                            dim: display == .off ? 0.80 : 1.0)
+                }
+
+                // 树上「亮晶晶」：叠在树层之上的一层小星芒，缓慢明暗、不爆闪
+                TimelineView(.animation) { tl in
+                    let t = tl.date.timeIntervalSinceReferenceDate
+                    Canvas { ctx, size in
+                        Self.drawSparkles(&ctx, size: size, t: t,
+                                          on: Self.displayState(at: t) != .off)
                     }
                 }
                 .padding(pad)
@@ -391,20 +414,23 @@ struct AccRoadView: View {
         }
     }
 
-    // MARK: - 路侧圣诞装扮（透视树列 + 两侧天空粒子）
+    // MARK: - 路侧圣诞装扮（白线上的 3D 树列 + 两侧天空粒子）
 
-    /// 「高级感」在这里不是把参考图的圣诞树/彩球/礼物堆上去，而是七条克制规则：
-    /// 1. **不抢主体**：彩虹路是画面唯一的高亮主体，两侧全部装饰亮度上限压到 0.55，
-    ///    靠近道路的粒子再淡一档；颜色只用「墨绿 + 香槟金 + 一点酒红 + 冷白」，
-    ///    与卡片棕金主题同色温，不搞高饱和红绿对撞；
-    /// 2. **透视一致**：树列与灯串沿 `rainbowHalf` 的同一透视方向排布，远小近大、远端淡近端实；
-    /// 3. **矢量极简**：树是三层叠三角 + 顶星 + 稀疏灯点，星/雪是几何笔画，不是卡通贴图；
-    /// 4. **硬隔离**：`guardHalf = 彩虹路边界 + 0.06w`，树冠和每个粒子的 x 都由
-    ///    `bandX(y, u)` 从侧带宽度反算，y 变化时自动收敛，**绝无可能飘到中间道路上**；
-    /// 5. **不同步**：每个物体有独立伪随机种子和速度，气球上升 / 星漂移 / 雪下落，
-    ///    周期互质，看不到重复图案；
-    /// 6. **慢**：速度 0.008~0.032 /s，灯点明暗 0.6 rad/s 级，无闪烁、无爆闪、无弹出；
-    /// 7. **两相位连续**：ACC 关闭 3s 时装饰不消失，只整体收一档亮度，63s 循环不闪断。
+    /// 「高级感」不是把参考图的彩球礼物一股脑堆上去，而是八条克制规则：
+    /// 1. **不抢主体**：彩虹路仍是唯一高亮主体；两侧粒子亮度上限 0.55，越靠道路越淡；
+    ///    树素材统一「墨绿 + 香槟金 / 酒红 / 银白 + 暖金灯串」，与卡片棕金主题同色温；
+    /// 2. **透视一致**：10 棵树的根部严格落在 `innerHalf(y)` 的两条白色车道线上，
+    ///    与四条车道线共用同一灭点，远小近大、远端淡近端实、近处间距更大；
+    /// 3. **真 3D 素材**：5 种树由用户给的 5 张实物图转成 3/4 俯视 3D 渲染、去掉木底座、
+    ///    拉高树身、保留金属星/缎带蝴蝶结/彩球/松果/灯串，纯黑底用 .screen 融进暗场；
+    ///    星/雪/气球仍是矢量笔画，不与 3D 树抢质感；
+    /// 4. **确定性随机**：每棵树从 5 种素材里按自身种子取一种并固定下来，
+    ///    10 棵不重样又不每帧跳变（真每帧随机会变成闪烁噪点）；
+    /// 5. **硬隔离**：`guardHalf = 彩虹路边界 + 0.06w`，飘浮粒子的 x 都由
+    ///    `bandX(y,u)` 从侧带宽度反算，**绝无可能飘到中间道路上**；
+    /// 6. **不同步**：每个物体独立种子与速度，气球上升 / 星漂移 / 雪下落，看不到重复图案；
+    /// 7. **慢**：速度 0.008~0.032 /s，树上亮晶晶以 0.9 rad/s 缓慢明暗，无闪烁爆闪；
+    /// 8. **两相位连续**：ACC 关闭 3s 时装饰不消失，只整体收一档亮度，63s 循环不闪断。
     private static func drawChristmasSides(_ ctx: inout GraphicsContext,
                                            w: CGFloat, h: CGFloat, cx: CGFloat,
                                            t: TimeInterval, on: Bool, active: Bool,
@@ -426,6 +452,15 @@ struct AccRoadView: View {
         /// 越靠近彩虹路越淡，装饰不与主体争视线。
         func edgeFade(_ u: CGFloat) -> CGFloat { 1.0 - 0.42 * u }
 
+        // 树底落地光：3D 树「种」在白线上需要一点与地面的接触感。
+        // 用极淡暖金环境光而不是黑影 —— 暗场里黑影看不见，还会盖住白线。
+        for s in treeSlots(w: w, h: h) {
+            let r = s.width * 0.52
+            ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.baseY - s.height * 0.016,
+                                            width: r * 2, height: s.height * 0.032)),
+                     with: .color(Color(hex: 0xE8B968).opacity(0.13 * s.alpha * global)))
+        }
+
         for side in [CGFloat(-1), 1] {
             let sd: Double = side < 0 ? 0 : 13.7
 
@@ -439,19 +474,7 @@ struct AccRoadView: View {
                          with: .color(Color(hex: 0xFFD8A2).opacity(a)))
             }
 
-            // ② 三棵透视圣诞树：远小近大，与四条车道线同灭点方向
-            for i in 0..<3 {
-                let y = h * (0.23 + 0.225 * CGFloat(i))
-                let k = (y + 0.70 * h) / (0.70 * h)
-                let treeH = h * 0.082 * CGFloat(pow(Double(k), 0.85))
-                let treeW = treeH * 0.62
-                let x = cx + side * (guardHalf(y) + treeW * 0.62)
-                guard x - treeW / 2 > xMargin, x + treeW / 2 < w - xMargin else { continue }
-                let depth = 0.62 + 0.19 * CGFloat(i)
-                drawTree(&ctx, x: x, baseY: y, treeH: treeH, treeW: treeW,
-                         t: t, seed: sd + Double(i) * 4.3,
-                         alpha: global * depth, withGift: i == 2)
-            }
+            // ② 10 棵 3D 树由 SwiftUI 树层绘制（见 treeRow），此处不重复画矢量树。
 
             // ③ 气球：上升 + 轻微摆动 + 细线，两端淡入淡出
             for i in 0..<2 {
@@ -539,70 +562,87 @@ struct AccRoadView: View {
         return p
     }
 
-    /// 一棵极简圣诞树：三层墨绿叠三角 + 树干 + 顶星微光 + 稀疏彩灯点 +（近处）礼物盒。
-    /// 所有尺寸由 treeH 单一尺度推导，灯点按确定性伪随机分布，绝不出现"贴图感"。
-    private static func drawTree(_ ctx: inout GraphicsContext,
-                                 x: CGFloat, baseY: CGFloat, treeH: CGFloat, treeW: CGFloat,
-                                 t: TimeInterval, seed: Double,
-                                 alpha: CGFloat, withGift: Bool) {
-        // 树干
-        let tw = treeW * 0.12, th = treeH * 0.13
-        ctx.fill(Path(CGRect(x: x - tw / 2, y: baseY - th, width: tw, height: th)),
-                 with: .color(Color(hex: 0x6B4A32).opacity(0.80 * alpha)))
+    // MARK: - 10 棵 3D 树：槽位 / 素材层 / 亮晶晶
 
-        // 三层枝叶：自下而上变窄、变亮
-        let greens: [UInt32] = [0x0B2620, 0x103529, 0x164232]
-        for i in 0..<3 {
-            let yB = baseY - treeH * (0.10 + 0.255 * CGFloat(i))
-            let yT = yB - treeH * 0.43
-            let half = treeW * 0.5 * (1 - 0.23 * CGFloat(i))
-            var tri = Path()
-            tri.move(to: CGPoint(x: x, y: yT))
-            tri.addLine(to: CGPoint(x: x - half, y: yB))
-            tri.addLine(to: CGPoint(x: x + half, y: yB))
-            tri.closeSubpath()
-            ctx.fill(tri, with: .color(Color(hex: greens[i]).opacity(0.92 * alpha)))
-            // 层底一道极细暖金描边 = 绕树灯串，不做连线
-            var hem = Path()
-            hem.move(to: CGPoint(x: x - half * 0.86, y: yB - treeH * 0.012))
-            hem.addLine(to: CGPoint(x: x + half * 0.86, y: yB - treeH * 0.012))
-            ctx.stroke(hem, with: .color(Color(hex: 0xE8C88A).opacity(0.16 * alpha)), lineWidth: 0.6)
+    private struct TreeSlot {
+        let index: Int
+        let asset: String
+        let x: CGFloat          // Canvas 内坐标，树根中心
+        let baseY: CGFloat      // Canvas 内坐标，树根（落在白色车道线上）
+        let height: CGFloat
+        let width: CGFloat
+        let alpha: CGFloat      // 远近景深：远处淡、近处实
+    }
+
+    /// 每侧 5 棵、共 10 棵，树根严格落在 `innerHalf(y)` 的两条白色车道线上。
+    /// y 用 1.6 次幂排布 → 远处密、近处疏，符合单点透视下等间距物体的投影规律；
+    /// 树高按同一透视系数 k 放大，与四条车道线共用灭点方向。
+    private static func treeSlots(w: CGFloat, h: CGFloat) -> [TreeSlot] {
+        let cx = w * 0.5
+        let ratio: CGFloat = 480.0 / 658.0
+        var out: [TreeSlot] = []
+        for side in [CGFloat(-1), 1] {
+            for i in 0..<5 {
+                let f = CGFloat(pow(Double(i) / 4.0, 1.6))
+                let y = h * (0.13 + 0.73 * f)
+                let k = (y + 0.70 * h) / (0.70 * h)
+                let th = h * 0.115 * CGFloat(pow(Double(k), 0.90))
+                let tw = th * ratio
+                let whiteLine = w * 0.091 * k        // innerHalf(y)：白色车道线
+                // 树根只外偏 0.45 倍树宽：树冠最宽处的内缘刚好贴住白线，
+                // 既"种在白线上"，又不会侵入 rainbowHalf 的彩虹路边缘。
+                let x = cx + side * (whiteLine + tw * 0.45)
+                let idx = out.count
+                // 每棵按自身种子从 5 种素材里随机取一种，固定下来，不每帧跳变。
+                let assets = ["Tree01", "Tree02", "Tree03", "Tree04", "Tree05"]
+                let pick = Int(noise(i + (side < 0 ? 0 : 50), 3.7) * 5.0) % 5
+                let alpha: CGFloat = 0.60 + 0.40 * CGFloat(i) / 4
+                out.append(TreeSlot(index: idx, asset: assets[pick],
+                                    x: x, baseY: y, height: th, width: tw, alpha: alpha))
+            }
         }
+        return out
+    }
 
-        // 顶星 + 一层很淡的光晕
-        let starY = baseY - treeH * 1.02
-        // 柔光用「大一圈的低透明度星形」叠加，而不是每棵树开一个 blur layer：
-        // TimelineView(.animation) 每帧重绘，6 次 blur 会白白吃掉真机帧率。
-        ctx.fill(starPath(cx: x, cy: starY, r: treeH * 0.135),
-                 with: .color(Color(hex: 0xFFE1A6).opacity(0.14 * alpha)))
-        ctx.fill(starPath(cx: x, cy: starY, r: treeH * 0.070),
-                 with: .color(Color(hex: 0xFFE1A6).opacity(0.88 * alpha)))
-
-        // 彩灯点：暖金为主，少量冷白与酒红；明暗以 0.6 rad/s 极缓变化
-        let bulbColors: [UInt32] = [0xFFD28A, 0xFFD28A, 0xE4F2FF, 0xC4524A]
-        for i in 0..<7 {
-            let a = noise(i, seed + 1.1), b = noise(i, seed + 3.7)
-            let ly = baseY - treeH * (0.18 + 0.68 * CGFloat(a))
-            let span = treeW * 0.40 * (1 - 0.55 * (baseY - ly) / treeH)
-            let lx = x + (CGFloat(b) * 2 - 1) * span
-            let r = treeH * (0.018 + 0.012 * CGFloat(noise(i, seed + 6.2)))
-            let breathe = 0.75 + 0.25 * CGFloat(sin(t * 0.6 + seed + Double(i)))
-            let op = 0.70 * breathe * alpha
-            ctx.fill(Path(ellipseIn: CGRect(x: lx - r, y: ly - r, width: r * 2, height: r * 2)),
-                     with: .color(Color(hex: bulbColors[i % bulbColors.count]).opacity(op)))
+    /// 树素材层：纯黑底 .screen 融合进暗场，静态合成，不随 .animation 每帧重绘。
+    private func treeRow(canvasW: CGFloat, canvasH: CGFloat, pad: CGFloat, dim: CGFloat) -> some View {
+        let slots = Self.treeSlots(w: canvasW, h: canvasH)
+        return ZStack(alignment: .topLeading) {
+            ForEach(slots.indices, id: \.self) { idx in
+                let s = slots[idx]
+                Image(s.asset)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: s.width, height: s.height)
+                    .position(x: s.x, y: s.baseY - s.height / 2)
+                    .blendMode(.screen)
+                    .opacity(s.alpha * dim)
+            }
         }
+        .frame(width: canvasW, height: canvasH)
+        .offset(x: pad, y: pad)
+    }
 
-        // 最近的树旁一个极简礼物盒（十字丝带），只出现一次，不做礼物堆
-        if withGift {
-            let g = treeH * 0.19
-            let gx = x + treeW * 0.52, gy = baseY - g
-            ctx.fill(Path(CGRect(x: gx - g / 2, y: gy, width: g, height: g)),
-                     with: .color(Color(hex: 0x8E3B36).opacity(0.62 * alpha)))
-            var ribbon = Path()
-            ribbon.move(to: CGPoint(x: gx, y: gy)); ribbon.addLine(to: CGPoint(x: gx, y: gy + g))
-            ribbon.move(to: CGPoint(x: gx - g / 2, y: gy + g * 0.5))
-            ribbon.addLine(to: CGPoint(x: gx + g / 2, y: gy + g * 0.5))
-            ctx.stroke(ribbon, with: .color(Color(hex: 0xE8C88A).opacity(0.55 * alpha)), lineWidth: 0.7)
+    /// 树上「亮晶晶」：每棵 3 枚四芒小星芒 + 中心亮点，位置由种子确定，
+    /// 明暗以 0.9 rad/s 缓慢起伏；叠在树素材之上，才有"装饰在发光"的错觉。
+    private static func drawSparkles(_ ctx: inout GraphicsContext, size: CGSize,
+                                    t: TimeInterval, on: Bool) {
+        let global: CGFloat = on ? 1.0 : 0.72
+        for s in treeSlots(w: size.width, h: size.height) {
+            for j in 0..<3 {
+                let seed = Double(s.index) * 4.1 + Double(j) * 1.7
+                let u = noise(j, seed + 1.3), v = noise(j, seed + 3.9)
+                let px = s.x + (CGFloat(u) * 2 - 1) * s.width * 0.30
+                let py = s.baseY - s.height * (0.20 + 0.66 * CGFloat(v))
+                let r = s.height * (0.016 + 0.014 * CGFloat(noise(j, seed + 7.1)))
+                let twinkle = 0.55 + 0.45 * CGFloat(sin(t * 0.9 + seed))
+                let op = 0.62 * twinkle * s.alpha * global
+                ctx.fill(starPath(cx: px, cy: py, r: r),
+                         with: .color(Color(hex: 0xFFE9B8).opacity(op)))
+                ctx.fill(Path(ellipseIn: CGRect(x: px - r * 0.16, y: py - r * 0.16,
+                                                width: r * 0.32, height: r * 0.32)),
+                         with: .color(Color.white.opacity(op * 0.8)))
+            }
         }
     }
 }
