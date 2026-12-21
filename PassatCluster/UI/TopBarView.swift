@@ -97,24 +97,34 @@ struct TopBarView: View {
     }
 }
 
-/// 4 格 BLE 信号条：点亮格一律纯白（与日期同色），未点亮格淡白。
-/// 用户明确不喜欢顶栏绿色，故去掉 ≥3 格绿 / 2 格琥珀 / 1 格红的语义配色。
+/// 4 格 BLE 信号强度：精密仪器刻度式「发丝竖线」，底端对齐、高度成阶梯，整体居中。
+/// 点亮格纯白（与日期 `Color.white.opacity(0.96)` 完全一致），未点亮格淡白。
+///
+/// 「高级感」= 与表盘刻度同源的细线语言 + 两级亮度 + 零装饰：
+/// 1. **同构**：线宽取 1.4~1.7pt 量级，跟转速表那一圈细刻度是同一种笔触，
+///    而不是手机状态栏那种粗柱子/圆角药丸 —— 仪表上不该出现系统控件感；
+/// 2. **秩序**：四根等宽、等距、底端严格对齐，高度 0.38→0.98 线性递增形成干净阶梯，
+///    一簇刻度在容器内水平居中，与右侧温度文字形成呼吸感的负空间；
+/// 3. **克制**：只有"亮 / 不亮"两级（0.96 / 0.14），不做渐变、不做发光、不做呼吸动画、
+///    不显示 dBm 数字、不加外框；彩色语义（绿/琥珀/红）全部去掉，用户明确不喜欢绿色；
+/// 4. **可读**：细而不弱，最高格与日期字高同量级，暗底上一眼能数出格数。
 struct SignalBars: View {
     let bars: Int
 
     var body: some View {
         GeometryReader { geo in
             let n = 4
-            let gap = geo.size.width * 0.09
-            let w = (geo.size.width - gap * CGFloat(n - 1)) / CGFloat(n)
+            // 发丝线宽 + 固定线距（约为线宽的 2.6 倍），整簇居中而非撑满容器
+            let w = max(1.4, geo.size.width * 0.052)
+            let gap = w * 2.6
             HStack(alignment: .bottom, spacing: gap) {
                 ForEach(0..<n, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: w * 0.28, style: .continuous)
-                        .fill(i < bars ? Color.white.opacity(0.96) : Color.white.opacity(0.16))
-                        .frame(width: w, height: geo.size.height * (0.34 + 0.22 * CGFloat(i)))
+                    Capsule()
+                        .fill(i < bars ? Color.white.opacity(0.96) : Color.white.opacity(0.14))
+                        .frame(width: w, height: geo.size.height * (0.38 + 0.20 * CGFloat(i)))
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
         }
     }
 }
