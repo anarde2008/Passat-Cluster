@@ -9,15 +9,22 @@ import Foundation
 /// - 四条细白线（外侧边线 + 内侧中间车道边线）的相对位置按用户手绘稿，且全部为**单点透视直线**：灭点在画布正上方 0.70h 的中线上，外侧两条从顶部 ±0.25w 起、约 70% 高度处抵达左右边缘；内侧两条从顶部 ±0.091w 起张到底部 ±0.221w，包住本车；
 /// - **仅中间车道显示彩虹路**（严格裁剪在中间车道内，向近处流动），两侧车道保持暗色；
 /// - 本车图片位于中间车道底部（Assets: CarTop），车底彩色反光随彩虹流动变色、车头前照光呼吸；
-/// - ACC 关闭：只有静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子/反光/前照光、无 HUD）；
-/// - ACC 待机：彩虹路 55% 柔和点亮并流动，左上角白圈 HUD；
-/// - ACC 介入：彩虹全亮，左上角 HUD 变绿（不显示跟车档条）。
+/// - **装饰循环（2026-12-21 用户定稿）**：63 秒一轮，先「ACC 关闭效果」3 秒，
+///   再「ACC 开启效果 / 动态彩虹路」60 秒，无限循环。不接真实 ACC 状态、不做状态文字。
+/// - 关闭效果：静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子/反光/前照光）；
+/// - 开启效果：彩虹全亮并向近处流动，车底反光随彩虹变色、车头前照光呼吸。
 /// - 不画车道居中或方向盘（本车只有 ACC、没有 LCC）。
+///
+/// 循环相位以 `timeIntervalSinceReferenceDate` 为准，跨帧连续、不跳相位；
+/// 状态只控制亮度，彩虹流动相位 `rbPhase` 独立恒定，所以切换瞬间不会闪一下。
 struct AccRoadView: View {
-    let acc: ACCState?
-    let setSpeed: Double?
-    let gap: Int?
     let palette: DialPalette
+
+    /// 63 秒循环：0~3s 关闭，3~63s 开启。
+    private static func displayState(at t: TimeInterval) -> ACCState {
+        let phase = t.truncatingRemainder(dividingBy: 63.0)
+        return phase < 3.0 ? .off : .active
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -35,8 +42,10 @@ struct AccRoadView: View {
 
                 // 整幅场景（道路 / 彩虹 / 车道线 / 阴影与光效 / 粒子）每帧重绘
                 TimelineView(.animation) { tl in
+                    let t = tl.date.timeIntervalSinceReferenceDate
+                    let display = Self.displayState(at: t)
                     Canvas { ctx, size in
-                        Self.draw(&ctx, size: size, acc: acc, t: tl.date.timeIntervalSinceReferenceDate)
+                        Self.draw(&ctx, size: size, acc: display, t: t)
                     }
                 }
                 .padding(pad)
@@ -51,24 +60,7 @@ struct AccRoadView: View {
                     .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 2)
                     .position(x: cw * 0.5, y: carCenterY)
 
-                // 左上角 HUD：设定车速圈 + 跟车距离档（仅 ACC 非关闭时出现；介入时点亮为绿色）
-                if let acc, acc != .off, let s = setSpeed {
-                    VStack(alignment: .leading, spacing: ch * 0.02) {
-                        Text("\(Int(s.rounded()))")
-                            .font(ClusterTheme.rounded(cw * 0.045, .heavy))
-                            .monospacedDigit()
-                            .foregroundStyle(acc == .active ? Color(hex: 0xEAFFF1) : .white)
-                            .frame(width: cw * 0.110, height: cw * 0.110)
-                            .background(Circle().fill(Color(hex: 0x04070C).opacity(0.50)))
-                            .overlay(
-                                Circle().stroke(acc == .active ? ClusterTheme.green.opacity(0.82) : Color.white.opacity(0.40),
-                                                lineWidth: 1.3)
-                            )
-                            .shadow(color: acc == .active ? ClusterTheme.green.opacity(0.28) : .clear, radius: 6)
-                    }
-                    .padding(.leading, 12)
-                    .padding(.top, 12)
-                }
+                // 设定车速 HUD 已移除：本卡现在是纯装饰循环，不表达任何真实 ACC 状态。
             }
             .frame(width: cw, height: ch)
             .clipShape(RoundedRectangle(cornerRadius: 33, style: .continuous))

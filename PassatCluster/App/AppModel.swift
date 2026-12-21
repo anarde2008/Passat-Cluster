@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var linkLatency: TimeInterval?
     /// 系统 Now Playing（MediaRemote 优先：CarPlay 下 Everplay 等任意播放器；回退系统「音乐」App）
     @Published private(set) var nowPlaying = NowPlayingInfo.empty
+    /// 媒体链路诊断（连接页可见）：区分"第三方 App 没上报 Now Playing"与"我们 key 解析失败"。
+    @Published private(set) var mediaDiagnostic = "MediaRemote：尚未查询"
 
     // BLE 扫描状态（由 ble 转发，供连接页直接观察）
     @Published private(set) var bleState: CBManagerState = .unknown
@@ -141,10 +143,12 @@ final class AppModel: ObservableObject {
         if phoneTask == nil {
             phoneTask = Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    // 媒体信息 0.5s 一刷（原 1s）：切歌后更快反映到卡片上，成本仅一次私有 API 查询。
+                    try? await Task.sleep(nanoseconds: 500_000_000)
                     guard let self else { return }
                     self.phone = PhoneStatus.snapshot()
                     self.nowPlaying = await self.nowPlayingService.refresh()
+                    self.mediaDiagnostic = self.nowPlayingService.diagnostic
                 }
             }
         }
@@ -359,29 +363,29 @@ final class AppModel: ObservableObject {
     }
 
     /// 把 UDS 读到的厂商信号映射到 UI 已有字段。
-    /// - 车外温度 / 燃油液位：本车不支持标准 PID 0146/012F，用 UDS DID 值填入对应 samples 槽位，
-    ///   UI 现有的 `telemetry.value(0x46/0x2F)` 无需改动即可显示真值。
-    /// - SOC / 挡位 / 纯电续航：写入 vendor（VendorSignals），UI 直接消费。
-    /// - 未读到的字段保持 nil，UI 继续显示「—」，不造假。
+    ///
+    /// 新鲜度策略（2026-12-21 重构）：**慢信号不再用 fresh 门限判 nil**。
+    /// 旧实现按"预计读取周期"给每个字段设死门限，一旦真机 cycle 变长或某轮读取失败，
+    /// 字段就在有值和 nil 之间来回跳 —— 纯电续航空白、油量空白、数字闪烁都源于此。
+    /// 现在慢信号直接消费累计快照的最后成功值（stale-while-revalidate），
+    /// 只有断连/会话失败时整体清空 vendor+telemetry，才不会显示陈旧值。
+    /// 实时信号（挡位/方向盘/刹车）保留宽松门限，避免链路异常时指针卡死。
     private func applyVendor(_ snap: VendorTelemetryService.Snapshot) {
         let now = Date()
-        // 新鲜度阈值按各字段读取节奏设定（见 VendorTelemetryService.readNext 的轮转频率）：
-        // 挡位每轮读→4s；SOC/车外温度/油量 四轮一轮→15s；纯电续航6轮→45s；方向盘隔轮→6s。电气组已移除。
-        // 读失败或断连时超时写 nil，UI 显示「—」，绝不用旧值冒充实时数据。
-        if let ambient = snap.ambientC, snap.fresh("ambientC", within: 15, now: now) {
+        if let ambient = snap.ambientC {
             telemetry.samples[0x46] = Sample(value: ambient, time: now)
         }
-        if let fuel = snap.fuelPct, snap.fresh("fuelPct", within: 15, now: now) {
+        if let fuel = snap.fuelPct {
             telemetry.samples[0x2F] = Sample(value: fuel, time: now)
         }
         var v = vendor
-        v.hvSoc = snap.fresh("hvSoc", within: 15, now: now) ? snap.hvSoc : nil
-        v.gearPosition = snap.fresh("gear", within: 4, now: now) ? snap.gear : nil
-        v.elecRange = snap.fresh("evRangeKm", within: 45, now: now) ? snap.evRangeKm : nil
-        v.fuelRange = snap.fresh("fuelRangeKm", within: 15, now: now) ? snap.fuelRangeKm : nil
-        // 实时信号：每轮必读，门限放宽到 6s（容忍个别轮读取失败，不闪断）。
-        v.steeringAngle = snap.fresh("steeringAngle", within: 6, now: now) ? snap.steeringAngle : nil
-        v.brakePedal = snap.fresh("brakePedal", within: 6, now: now) ? snap.brakePedal : nil
+        v.hvSoc = snap.hvSoc
+        v.elecRange = snap.evRangeKm
+        v.fuelRange = snap.fuelRangeKm
+        // 实时信号：隔轮读取（约 2 轮一次），8s 门限容忍多次偶发失败，不闪断。
+        v.gearPosition = snap.fresh("gear", within: 8, now: now) ? snap.gear : nil
+        v.steeringAngle = snap.fresh("steeringAngle", within: 8, now: now) ? snap.steeringAngle : nil
+        v.brakePedal = snap.fresh("brakePedal", within: 8, now: now) ? snap.brakePedal : nil
         vendor = v
     }
 
@@ -419,6 +423,9 @@ final class AppModel: ObservableObject {
         mode = .failed(msg)
         lastError = msg
         linkLatency = nil
+        // 慢信号改为保持最后成功值后，断连必须整体清空，否则界面会停在陈旧数据上。
+        vendor = .unknown
+        telemetry = Telemetry()
     }
 
     private func handleUnexpectedDisconnect() {
@@ -429,6 +436,8 @@ final class AppModel: ObservableObject {
         mode = .failed("适配器连接已断开")
         lastError = "适配器连接已断开"
         linkLatency = nil
+        vendor = .unknown
+        telemetry = Telemetry()
     }
 
     private func stopPolling() {

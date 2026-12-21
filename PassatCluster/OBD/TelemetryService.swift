@@ -9,18 +9,22 @@ final class TelemetryService {
     private init() {}
 
     struct Config {
-        var fast: [UInt8] = [0x0D, 0x0C]
-        // 0x49 油门踏板位置（实车位图确认支持）：驾驶舱一级信号，进 medium 组 ~0.5s 刷新。
-        var medium: [UInt8] = [0x11, 0x04, 0x49]
+        /// 0x49 油门踏板（实车位图确认支持）进 fast 组：与车速/转速同轮刷新，
+        /// 底栏踏板条才跟脚。会多拆出一组批量命令，但比"油门延迟 1~2 秒"值得。
+        var fast: [UInt8] = [0x0D, 0x0C, 0x49]
+        var medium: [UInt8] = [0x11, 0x04]
         var slow: [UInt8] = [0x01, 0x05, 0x46, 0x2F]
-        // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 odoTick），
+        // 0xA6 总里程从 verySlow 抽出，改为独立直读（见 poll 里的 lastOdo），
         // 避免批量降级/分组把它挤掉导致「—」。
         var verySlow: [UInt8] = [0x1F, 0x33]
-        var mediumInterval: TimeInterval = 0.5
-        var slowInterval: TimeInterval = 1.0
-        var verySlowInterval: TimeInterval = 3.0
-        /// 总里程独立直读间隔（秒）。里程变化极慢，8s 一次足够。
-        var odoInterval: TimeInterval = 8.0
+        /// 旧值 0.5/1/3 秒是假设 cycle <0.1s 定的；真机 cycle ≈1~1.5s 时，
+        /// 所有分组每轮都到期，等于每轮读全部 PID —— 慢速分组完全没在降负载。
+        /// 放大到 cycle 的 2~10 倍，让慢组真正错峰，每轮命令数从 ~4 降到 ~2。
+        var mediumInterval: TimeInterval = 2.0
+        var slowInterval: TimeInterval = 4.0
+        var verySlowInterval: TimeInterval = 12.0
+        /// 总里程独立直读间隔（秒）。里程变化极慢，UI 门限 90s，12s 一次足够。
+        var odoInterval: TimeInterval = 12.0
     }
 
     /// 一轮采集的标准 PID 读数。轮末一次性落地，避免每个 PID 都触发一次 SwiftUI 刷新。
@@ -164,7 +168,11 @@ final class TelemetryService {
 
             // 总里程独立直读：不走批量分组，每 odoInterval 单条 `01A6`。
             // 实车报文 `41 A6 00 16 82 CE` → 147527.8km，单 ECU 单行应答，解析稳定。
-            if supported.contains(0xA6), now.timeIntervalSince(lastOdo) >= config.odoInterval {
+            // **不检查 supported.contains(0xA6)**：本车 01A0 位图段未申报 A6（位图末位
+            // 截断/网关不转发），但 01A6 命令本身实车能稳定读到 —— 旧代码被位图挡住
+            // 从不发这条命令，正是「总里程一直显示 —」的根因。改为无条件直读，
+            // 不支持的车最多每 12s 多一次 1.5s 超时，成本可忽略。
+            if now.timeIntervalSince(lastOdo) >= config.odoInterval {
                 lastOdo = now
                 do {
                     let raw = try await session.send("01A6", timeout: 1.5)

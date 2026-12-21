@@ -73,35 +73,31 @@ final class VendorTelemetryService {
 
     /// 读下一个 DID（轮转），返回当前累计快照。由 poll 每轮调用一次，全程串行。
     ///
-    /// 实时性分层：
-    /// - 挡位：每轮必读。刹车/方向盘：隔轮交替（各 <1s 延迟，省一半指令）。
-    /// - 其余慢信号（SOC/挡位校验/车外温度/油量）：4 类轮转。电气组已移除，不再占用轮转槽位。
+    /// 实时性分层（每轮串行指令数直接决定端到端延迟，故按「轮」错峰而非按秒）：
+    /// - 挡位：每轮必读；刹车/方向盘隔轮交替，两者始终保持跟手。
+    /// - 慢信号（SOC/挡位校验/车外温度/油量）：只在奇数轮读一次，4 类轮转 → 8 轮一循环。
+    ///   这几项变化极慢，隔轮读不影响观感，但每轮少 3 条指令（含 2 条 AT 寻址）。
     /// - evRange(多帧)：每 6 轮一次。
     func readNext(session: ELM327Session) async -> Snapshot {
-        // ── 实时信号：错峰读取，控制每轮指令数（= 低延迟 + 低功耗）──
-        // 挡位每轮必读（换挡要即时）；刹车/方向盘隔轮交替，各自延迟 < 1s 足够，
-        // 每轮只多 3 条指令而不是 6 条，cycle 更短、车速/转速更跟手。
+        let tick = slowTick
         await readGear(session)        // 7E1→7E9 3816，每轮
-        if slowTick % 2 == 0 {
+        if tick % 2 == 0 {
             await readSteering(session) // 712→77C 1812，偶数轮
         } else {
             await readBrake(session)    // 7E0→7E8 105D，奇数轮（内部管理扩展会话）
+            // ── 慢信号轮转：只占奇数轮，压低每轮平均指令数 ──
+            let all = DIDKind.allCases
+            let kind = all[cursor % all.count]
+            cursor += 1
+            switch kind {
+            case .soc:         await readSOC(session)
+            case .gearCheck:   await readGearCheck(session)
+            case .ambient:     await readAmbient(session)
+            case .fuel:        await readFuel(session)
+            }
         }
 
-        // ── 慢信号轮转 ──
-        let all = DIDKind.allCases
-        let kind = all[cursor % all.count]
-        cursor += 1
-        switch kind {
-        case .soc:         await readSOC(session)
-        case .gearCheck:   await readGearCheck(session)
-        case .ambient:     await readAmbient(session)
-        case .fuel:        await readFuel(session)
-        }
-
-        // 低频：纯电续航多帧（读一次管 6 轮）。批量改造后每轮 cycle 变长，
-        // 原来 12 轮 × cycle 可能超过 AppModel 的 30s 新鲜度门限导致显示「—」，
-        // 收敛到 6 轮一次，确保刷新间隔 < 门限。
+        // 低频：纯电续航多帧（读一次管 6 轮），门限 45s 远大于 6×cycle。
         slowTick += 1
         if slowTick % 6 == 0 {
             await readEV(session)
@@ -118,9 +114,8 @@ final class VendorTelemetryService {
     }
 
     private func sendTolerant(_ cmd: String, _ s: ELM327Session) async {
-        // AT 配置指令正常响应 <100ms；0.8s 超时会让偶发无应答白白吃掉 0.8 秒。
-        // 缩到 0.25s 不影响可靠性（ELM327Session 超时后会自行 resync）。
-        _ = try? await s.send(cmd, timeout: 0.25)
+        // AT 配置指令正常响应 <100ms；超时绝不走 resync（否则一次白等 ~0.8s，整轮延迟爆炸）。
+        await s.sendQuiet(cmd, timeout: 0.25)
     }
 
     private func readSingle(_ tx: String, _ rx: String, _ did: String, _ s: ELM327Session) async -> [UInt8]? {
@@ -129,8 +124,15 @@ final class VendorTelemetryService {
         return ELMResponseParser.parseUDSData(raw, did: did)
     }
 
-    /// ISO-TP 多帧：克隆 ELM327 不自动发流控，须先配 ATFC（本轮实车验证方案）。
+    /// ISO-TP 多帧：克隆 ELM327 不自动发流控，须先配 ATFC。
+    ///
+    /// **必须 ATH1**（显示 CAN 头）：车旁稳定读到 2AB4 的 `evrange_probe.py` 用的就是
+    /// `ATH1 + ATCAF1 + ATST 32 + ATFC`，每行形如 `77A 10 0E 62 2A B4 ...` / `77A 21 ...`，
+    /// 解析时可按 PCI 首字节区分首帧与连续帧。APP 的 initialize 全局是 ATH0，
+    /// 多帧会退化成带行号的 `0: / 1:` 无头格式，`parseUDSData` 的连续帧分支认不出来，
+    /// 数据只剩 3 字节 → `d.count >= 4` 失败 → 纯电续航永远空白。这是续航不显示的根因。
     private func readMulti(_ tx: String, _ rx: String, _ did: String, _ s: ELM327Session) async -> [UInt8]? {
+        await sendTolerant("ATH1", s)
         await sendTolerant("ATST FF", s)
         await sendTolerant("ATAT 0", s)
         await sendTolerant("ATFC SH " + tx, s)
@@ -138,11 +140,15 @@ final class VendorTelemetryService {
         await sendTolerant("ATFC SM 1", s)
         await address(tx, rx: rx, session: s)
 
-        guard let raw = try? await s.send("22" + did, timeout: 3.0) else {
-            await closeFlowControl(s)
-            return nil
-        }
+        let raw = try? await s.send("22" + did, timeout: 3.0)
         await closeFlowControl(s)
+        // 原始报文留痕：下次上车一眼能判定是流控没起来、还是解析偏移问题。
+        if let raw {
+            s.trafficLogger?("UDS", "22\(did) raw: " + ELMResponseParser.lines(raw).joined(separator: " | "))
+        } else {
+            s.trafficLogger?("UDS", "22\(did) raw: TIMEOUT")
+        }
+        guard let raw else { return nil }
         return ELMResponseParser.parseUDSData(raw, did: did)
     }
 
@@ -150,6 +156,7 @@ final class VendorTelemetryService {
         await sendTolerant("ATFC SM 0", s)
         await sendTolerant("ATST 20", s)
         await sendTolerant("ATAT 1", s)
+        await sendTolerant("ATH0", s)
     }
 
     /// 每轮 UDS 读取后恢复功能寻址，供标准 PID 轮询继续。

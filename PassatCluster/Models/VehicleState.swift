@@ -21,6 +21,12 @@ struct Telemetry: Equatable {
         return s.value
     }
 
+    /// 取最后一次成功读数，不做新鲜度判定（stale-while-revalidate）。
+    /// UI 显示层用它保持"最后真实值"：真机 cycle ≈1~1.5s，若用 1.8s 的 fresh 门限，
+    /// 偶发一次超时就会让时速在「0」和「—」之间跳一下 —— 即用户反馈的"数字闪烁"。
+    /// 数据完整性不受影响：返回的确是 ECU 读到过的值；断连时 telemetry 会被整体清空。
+    func last(_ pid: UInt8) -> Double? { samples[pid]?.value }
+
     func age(_ pid: UInt8, now: Date = Date()) -> TimeInterval? {
         guard let s = samples[pid] else { return nil }
         return now.timeIntervalSince(s.time)

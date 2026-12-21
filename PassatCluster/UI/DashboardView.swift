@@ -81,15 +81,17 @@ struct DashboardView: View {
             let v = model.vendor
             let palette = model.palette(for: now)
 
-            let speed = model.telemetry.value(0x0D, fresh: 1.8, now: now).map { Int($0.rounded()) }
-            let rpm = model.telemetry.value(0x0C, fresh: 2.2, now: now)
-            let fuel = model.telemetry.value(0x2F, fresh: 9.0, now: now)
-            let ambient = model.telemetry.value(0x46, fresh: 20.0, now: now)
-            // 总里程变化极慢，门限放宽到 90s：批量改造后 cycle 变长，20s 门限会把
-            // 偶发跳过的一次读取判为过期而显示「—」。里程用旧一点的值完全可接受。
-            let odo = model.telemetry.value(0xA6, fresh: 90.0, now: now)
+            // 显示层统一用 last()：保持「最后一次真实读数」，不再用 fresh 门限判 nil。
+            // 真机 cycle ≈1~1.5s，1.8s 门限会让偶发一次超时就把时速刷成「—」再刷回来，
+            // 即用户反馈的"数字每隔几秒闪一下"。断连时 AppModel 会整体清空 telemetry，
+            // 因此这里保持最后值不会残留陈旧数据。
+            let speed = model.telemetry.last(0x0D).map { Int($0.rounded()) }
+            let rpm = model.telemetry.last(0x0C)
+            let fuel = model.telemetry.last(0x2F)
+            let ambient = model.telemetry.last(0x46)
+            let odo = model.telemetry.last(0xA6)
             // 油门踏板（PID 0x49）/ 刹车踏板（7E0 105D）/ 方向盘角度（712 1812）均已实车定表。
-            let throttle = model.telemetry.value(0x49, fresh: 6.0, now: now)
+            let throttle = model.telemetry.last(0x49)
             let brake = v.brakePedal
 
             ZStack {
@@ -116,7 +118,6 @@ struct DashboardView: View {
                 // 顶部信息条（日期 / BLE 信号 / 手机电量 + 车外温度 / 时间）—— 字号放大 160%，容器同步增高
                 // 整体下移 ≈12px（设计基准 520）：与 HTML 预览 top 10→22 同步，真机此前视觉偏高
                 TopBarView(now: now, phone: model.phone, rssi: model.rssi, ambient: ambient,
-                           throttle: throttle, brake: brake, steeringAngle: v.steeringAngle,
                            palette: palette,
                            onTimeDoubleTap: { model.startAutoConnectFlow() })
                     .frame(width: w * 0.958, height: h * 0.081)
@@ -128,7 +129,7 @@ struct DashboardView: View {
                     .position(x: cardX, y: h * 0.5)
 
                 // 右中：ACC 示意动画（正方形，居于圆盘与右边界正中，与左侧媒体卡左右对称；无状态文字）
-                AccRoadView(acc: v.acc, setSpeed: v.accSetSpeed, gap: v.accGapLevel, palette: palette)
+                AccRoadView(palette: palette)
                     .frame(width: cardSide, height: cardSide)
                     .position(x: w - cardX, y: h * 0.5)
 
@@ -138,7 +139,11 @@ struct DashboardView: View {
                             fuelLevel: fuel,
                             hvSoc: v.hvSoc,
                             elecRange: v.elecRange,
-                            fuelRange: v.fuelRange)
+                            fuelRange: v.fuelRange,
+                            steeringAngle: v.steeringAngle,
+                            throttle: throttle,
+                            brake: brake,
+                            palette: palette)
                     .frame(width: w * 0.958, height: bottomBarHeight)
                     // 底栏整体正中位于分割线与界面底部之间。
                     .position(x: w * 0.5, y: bottomBarCenterY)
@@ -231,8 +236,18 @@ private struct GlowEnvelopeShape: Shape {
     }
 }
 
-// MARK: - 底栏三区：左=灯光/警示图标，中=电量条+油量条，右=总里程（统一字号）
+// MARK: - 底栏：方向盘胶囊 | 电量胶囊 | 油量胶囊 | 踏板双条，两端为指示灯 / 总里程
 
+/// 底栏布局（2026-12-21 按用户手稿重排）：
+/// 方向盘转角移到电量胶囊**左侧**，油门/刹车移到油量胶囊**右侧**。
+///
+/// 「高级感」在这里 = 四件元素共用一套视觉语法，而不是四个各自为政的补丁：
+/// 同高、同圆角、同玻璃渐变、同 1px 内高光、同字号体系、唯一强调色、无呼吸/闪烁动画。
+///
+/// 所有几何只由 `fs = h * 0.51` 单一尺度推导，不再混用 `W * 比例` + `.fixedSize()`：
+/// 旧实现用 `chipW = W * 0.197` 定死外壳、内部却靠文字 `.fixedSize()` 撑开，
+/// 尾缀 "670 Km" 一出现就把内容挤出胶囊被 clipShape 裁掉 —— 即"胶囊尺寸变形"。
+/// 现在数值/条/尾缀三段宽度全部固定，有值无值只换文字、绝不换外形。
 struct BottomStats: View {
     let items: [Telltale]
     let odoKm: Double?
@@ -240,6 +255,25 @@ struct BottomStats: View {
     let hvSoc: Double?
     let elecRange: Double?
     let fuelRange: Double?
+    let steeringAngle: Double?
+    let throttle: Double?
+    let brake: Double?
+    let palette: DialPalette
+
+    /// 与 SteeringChip 完全一致的胶囊外壳：三层玻璃渐变 + 1px 外描边 + 0.5px 内高光。
+    private func chipShell<C: View>(_ content: C, width: CGFloat, height: CGFloat) -> some View {
+        content
+            .frame(width: width, height: height)
+            .background(
+                LinearGradient(colors: [Color.white.opacity(0.085), Color.white.opacity(0.035), Color.black.opacity(0.26)],
+                               startPoint: .top, endPoint: .bottom)
+            )
+            .overlay(
+                Capsule().stroke(Color.white.opacity(0.20), lineWidth: 1)
+                    .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.6).padding(0.5))
+            )
+            .clipShape(Capsule())
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -247,16 +281,13 @@ struct BottomStats: View {
             let W = geo.size.width
             // 字号 24px（原 15×1.6）：按放大后底栏高度(≈47)反算系数 0.51
             let fs = max(14, h * 0.51)
-            // 两框等宽、关于屏幕中线镜像对称：电量框在绿线(中线)左侧，油量框在右侧。
-            // 连接车辆后尾缀从占位变成 "38 Km" 实值，原宽度撑不下导致两胶囊干涉；
-            // 框宽扩大到上一版 120%（0.164→0.197），给实值尾缀留足空间。
-            // 中间可用宽度 = 1−0.318(灯)−0.207(里程)=0.475W，两框 0.394W+gap 仍安全。
-            let chipW = W * 0.197
-            let gap = fs * 0.62
+            let chipH = fs * 1.40
+            let gapMain = fs * 0.42     // 两能量胶囊之间
+            let gapSide = fs * 0.34     // 侧件与胶囊之间
             ZStack {
                 // 左：指示灯（只显示已触发的，贴左边界）
                 TelltaleArea(items: items)
-                    .frame(width: W * 0.318, height: h)
+                    .frame(width: W * 0.14, height: h)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
                 // 右：总里程（贴右边界）
@@ -264,19 +295,22 @@ struct BottomStats: View {
                     .font(ClusterTheme.rounded(fs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                    .frame(width: W * 0.207, alignment: .trailing)
+                    .frame(width: W * 0.13, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
 
-                // 中：等宽两框，以中线为中心对称分布（中线落在两框间隙正中）
-                HStack(spacing: gap) {
+                // 中：方向盘 | 电量 | 油量 | 踏板，整体以屏幕中线为轴居中
+                HStack(spacing: 0) {
+                    SteeringChip(angle: steeringAngle, palette: palette, fontSize: fs)
+                    Color.clear.frame(width: gapSide)
                     energyChip(value: hvSoc.map { Int($0.rounded()) },
                                tail: elecRange.map { "\(Int($0.rounded())) Km" },
-                               tint: ClusterTheme.green, fs: fs)
-                        .frame(width: chipW)
+                               tint: ClusterTheme.green, fs: fs, chipH: chipH)
+                    Color.clear.frame(width: gapMain)
                     energyChip(value: fuelLevel.map { Int($0.rounded()) },
                                tail: fuelRange.map { "\(Int($0.rounded())) Km" },
-                               tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs)
-                        .frame(width: chipW)
+                               tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, chipH: chipH)
+                    Color.clear.frame(width: gapSide)
+                    PedalIndicators(throttle: throttle, brake: brake, fontSize: fs)
                 }
                 .position(x: W / 2, y: h / 2)
             }
@@ -284,53 +318,41 @@ struct BottomStats: View {
         .lineLimit(1)
     }
 
-    /// 一条电量/油量：数值(800) + 渐变条（10% 槽底）+ 尾缀占位；玻璃渐变底 + 内高光 + 主题色淡辉光（明显且高级）
-    private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat) -> some View {
-        // 电量/油量文字 80%（布局/条宽/间距不变，保持两框镜像等宽）
-        let textFs = fs * 0.8
-        return HStack(spacing: fs * 0.22) {
-            Text(value.map { "\($0)%" } ?? "—")
-                .font(ClusterTheme.rounded(textFs, .heavy))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .fixedSize()
-            ZStack(alignment: .leading) {
-                // 总量槽底：提到 0.24 并加同色描边，让"满量程"边界清晰可辨，
-                // 用户能一眼看出当前填充占总量的比例（原来 0.10 太浅，形同虚设）。
-                Capsule()
-                    .fill(tint.opacity(0.24))
-                    .overlay(Capsule().stroke(tint.opacity(0.55), lineWidth: 0.8))
-                if let v = value {
-                    GeometryReader { g in
-                        Capsule()
-                            .fill(LinearGradient(colors: [tint.opacity(0.55), tint],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .frame(width: g.size.width * CGFloat(min(max(v, 0), 100)) / 100.0)
+    /// 一条电量/油量：数值 + 渐变条 + 续航尾缀。三段宽度固定（2.0 / 1.9 / 2.6 fs），
+    /// 尾缀没数据只显示淡色「—」，不再用 Color.clear 占位（占位会让框内看起来空一块）。
+    private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat, chipH: CGFloat) -> some View {
+        let textFs = fs * 0.72
+        return chipShell(
+            HStack(spacing: fs * 0.24) {
+                Text(value.map { "\($0)%" } ?? "—")
+                    .font(ClusterTheme.rounded(textFs, .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .frame(width: fs * 2.0, alignment: .trailing)
+                ZStack(alignment: .leading) {
+                    // 满量程槽底：同色 24% + 细描边，填充占比一眼可辨
+                    Capsule()
+                        .fill(tint.opacity(0.24))
+                        .overlay(Capsule().stroke(tint.opacity(0.55), lineWidth: 0.8))
+                    if let v = value {
+                        GeometryReader { g in
+                            Capsule()
+                                .fill(LinearGradient(colors: [tint.opacity(0.55), tint],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(width: g.size.width * CGFloat(min(max(v, 0), 100)) / 100.0)
+                        }
                     }
                 }
-            }
-            .frame(width: fs * 2.0, height: fs * 0.5)
-            if let tail {
-                Text(tail)
+                .frame(width: fs * 1.9, height: fs * 0.40)
+                Text(tail ?? "—")
                     .font(ClusterTheme.rounded(textFs, .heavy))
-                    .foregroundStyle(ClusterTheme.green)
-                    .fixedSize()
-            } else {
-                Color.clear.frame(width: fs * 2.6) // 与续航文字等宽的占位，保证两框内部结构镜像对称
+                    .monospacedDigit()
+                    .foregroundStyle(tail == nil ? ClusterTheme.textDim.opacity(0.55) : ClusterTheme.green)
+                    .frame(width: fs * 2.6, alignment: .leading)
             }
-        }
-        .padding(.horizontal, fs * 0.42)
-        .padding(.vertical, fs * 0.25)
-        .background(
-            LinearGradient(colors: [Color.white.opacity(0.11), Color.white.opacity(0.045), Color.black.opacity(0.28)],
-                           startPoint: .top, endPoint: .bottom)
+            .padding(.horizontal, fs * 0.50),
+            width: fs * 8.8, height: chipH
         )
-        .overlay(
-            Capsule().stroke(Color.white.opacity(0.28), lineWidth: 1)
-                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.6).padding(0.5))
-        )
-        .shadow(color: .black.opacity(0.42), radius: fs * 0.5, y: fs * 0.12)
-        .clipShape(Capsule())
     }
 
     static func km(_ v: Double) -> String {

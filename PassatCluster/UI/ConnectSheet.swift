@@ -134,6 +134,20 @@ struct ConnectSheet: View {
                 bullet("设备名一般是 IOS-Vlink；2S 的 GATT 为 18F0 / 2AF0(通知) / 2AF1(写入)")
                 bullet("连不上时拔插一次适配器再点“重新扫描”")
             }
+
+            // 媒体链路诊断：区分「第三方播放器没向系统上报 Now Playing」与「我们解析 key 失败」。
+            // 长按圆盘打开本页即可看到，不用抓日志。
+            VStack(alignment: .leading, spacing: 4) {
+                Text("媒体信息诊断")
+                    .font(ClusterTheme.rounded(11.5, .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+                Text(model.mediaDiagnostic)
+                    .font(ClusterTheme.rounded(10, .medium))
+                    .foregroundStyle(ClusterTheme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(4)
+            }
+            .padding(.top, 4)
         }
     }
 

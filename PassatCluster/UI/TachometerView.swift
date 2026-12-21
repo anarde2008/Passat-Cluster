@@ -707,7 +707,9 @@ private struct CenterDisc: View {
                         .shadow(color: palette.accent2.opacity(0.32), radius: d * 0.045)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .contentTransition(.numericText())
+                        // 不用 .contentTransition(.numericText())：每次数值刷新都会触发一次
+                        // 数字翻滚动画，配合 0.25s 的 TimelineView 刷新会呈现"闪一下"的观感。
+                        // 车速是仪表读数，应当静默、即时、稳定地换字。
 
                     Text(gear ?? "—")
                         .font(ClusterTheme.rounded(d * 0.092, .bold))

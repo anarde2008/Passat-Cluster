@@ -123,6 +123,25 @@ final class ELM327Session {
         _ = try? await send(command, timeout: timeout)
     }
 
+    /// AT 配置指令专用：超时**不触发重量级 resync**。
+    ///
+    /// 克隆 ELM327 对 AT 指令偶发不回 `>` 是常态。走普通 `send` 时 `timeoutFired`
+    /// 会置 `needsResync`，导致下一条指令先执行 `resync()`（发空行 + 等 0.7s + 60ms），
+    /// 一次就白吃近 0.8 秒，且会连锁拖慢整轮 —— 这是「延迟降不下来」的隐藏主因。
+    /// AT 指令不改变链路状态，超时只需清缓冲，无需 resync。
+    func sendQuiet(_ command: String, timeout: TimeInterval = 0.25) async {
+        buffer = ""
+        trafficLogger?("TX", command)
+        do {
+            try await link.write(Data((command + "\r").utf8))
+            let resp = try await awaitPrompt(timeout: timeout, command: command)
+            trafficLogger?("RX", resp)
+        } catch {
+            buffer = ""
+            needsResync = false
+        }
+    }
+
     // MARK: - 初始化
 
     /// 连接后的初始化。

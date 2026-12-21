@@ -118,6 +118,8 @@ final class NowPlayingService {
     private var cachedArtwork: UIImage?
     /// 只打印一次系统实际返回的 key 列表：真机一次即可确认是「没数据」还是「key 名不匹配」。
     private var loggedKeys = false
+    /// 供连接页显示的一行诊断：下一次装包即可判定极空间是"没上报"还是"我们 key 解析错"。
+    private(set) var diagnostic: String = "MediaRemote: 尚未查询"
 
     init() {
         var fn: MRGetInfo?
@@ -143,7 +145,10 @@ final class NowPlayingService {
     var needsMediaLibraryPermission: Bool { mrGetInfo == nil }
 
     func refresh() async -> NowPlayingInfo {
-        guard let fn = mrGetInfo else { return refreshSystemMusic() }
+        guard let fn = mrGetInfo else {
+            diagnostic = "MediaRemote 框架不可用，回退系统音乐 App"
+            return refreshSystemMusic()
+        }
 
         // mediaremoted 首次响应常是空字典（会话刚建立），第二次才带真实曲目 → 最多两次尝试。
         for attempt in 0..<2 {
@@ -162,6 +167,7 @@ final class NowPlayingService {
                 guard updated else { continue }
                 // 空字典 → 本轮没拿到（可能是会话刚建立的空响应），跳出内层重试。
                 guard let dict = value, !dict.isEmpty else {
+                    diagnostic = "MediaRemote：回调空字典（mediaremoted 无 Now Playing 源）"
                     gotEmpty = true
                     break
                 }
@@ -171,7 +177,10 @@ final class NowPlayingService {
                 gotEmpty = true
                 break
             }
-            if !gotEmpty { break }        // 回调根本没来：重试也无用
+            if !gotEmpty {                // 回调根本没来：重试也无用
+                diagnostic = "MediaRemote：回调未到达（框架已加载，通知已注册）"
+                break
+            }
             if attempt == 0 {
                 try? await Task.sleep(nanoseconds: 120_000_000)  // 120ms 后再试一次
             }
@@ -182,37 +191,54 @@ final class NowPlayingService {
 
     // MARK: - 解析
 
+    /// 按语义取值：先精确 key，再按 key 名里的关键字兜底。
+    /// MediaRemote 的 key 名在不同 iOS 版本有前缀/大小写差异，写死单一 key 会整条链路静默失效。
+    private func stringValue(_ dict: [String: Any], _ keyword: String) -> String {
+        for (k, v) in dict where k.localizedCaseInsensitiveContains(keyword) {
+            if let s = v as? String, !s.isEmpty { return s }
+        }
+        return ""
+    }
+
+    private func artworkData(_ dict: [String: Any]) -> Data? {
+        for (k, v) in dict where k.localizedCaseInsensitiveContains("Artwork") {
+            if let d = v as? Data, !d.isEmpty { return d }
+            // 某些版本把封面放在 "ArtworkData" 的 NSData 桥接或 base64 字符串里
+            if let s = v as? String, let d = Data(base64Encoded: s) { return d }
+        }
+        return nil
+    }
+
     private func parse(_ dict: [String: Any]) -> NowPlayingInfo {
         if !loggedKeys {
             loggedKeys = true
             NSLog("[NowPlaying] MediaRemote keys: %@", dict.keys.sorted().joined(separator: ","))
         }
-        let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String) ?? ""
+        let title = stringValue(dict, "Title")
+        // 诊断始终更新，即使解析失败也要能看出"回调到底给了什么"。
+        diagnostic = dict.isEmpty
+            ? "MediaRemote：回调空字典（系统当前无 Now Playing 源）"
+            : "MediaRemote：\(dict.count) 项 | Title=\(title.isEmpty ? "无" : title) | keys=\(dict.keys.sorted().joined(separator: ","))"
         guard !title.isEmpty else { return .empty }
 
-        let artist = (dict["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
+        let artist = stringValue(dict, "Artist")
         var info = NowPlayingInfo()
         info.title = title
         info.artist = artist
-        info.album = (dict["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
+        info.album = stringValue(dict, "Album")
 
-        if let n = dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber {
-            info.isPlaying = n.doubleValue > 0.5
-        } else if let d = dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double {
-            info.isPlaying = d > 0.5
-        } else {
-            info.isPlaying = true
+        var rate: Double?
+        for (k, v) in dict where k.localizedCaseInsensitiveContains("PlaybackRate") {
+            if let n = v as? NSNumber { rate = n.doubleValue; break }
+            if let d = v as? Double { rate = d; break }
         }
+        info.isPlaying = rate.map { $0 > 0.5 } ?? true
 
         // 封面：仅在曲目变化时解码
         let key = title + "\u{1F}" + artist
         if key != lastKey {
             lastKey = key
-            if let data = dict["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data {
-                cachedArtwork = UIImage(data: data)
-            } else {
-                cachedArtwork = nil
-            }
+            cachedArtwork = artworkData(dict).flatMap { UIImage(data: $0) }
         }
         info.artwork = cachedArtwork
         // 歌词：系统不提供
@@ -228,8 +254,10 @@ final class NowPlayingService {
         guard let item, state == .playing || state == .paused else {
             lastKey = ""
             cachedArtwork = nil
+            diagnostic = "系统音乐 App：无在播项目（媒体卡显示占位）"
             return .empty
         }
+        diagnostic = "系统音乐 App：\(item.title ?? "?")（MediaRemote 无数据，回退生效）"
         var info = NowPlayingInfo()
         info.title = item.title ?? ""
         info.artist = item.artist ?? ""
