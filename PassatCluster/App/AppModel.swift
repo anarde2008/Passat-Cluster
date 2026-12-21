@@ -149,7 +149,11 @@ final class AppModel: ObservableObject {
         ble.onUnexpectedDisconnect = { [weak self] in
             self?.handleUnexpectedDisconnect()
         }
+        // Combine 的 $ Published.sink 订阅瞬间就会推送当前值（rssi = nil），
+        // 且回调里用 Task 异步派发 —— 测试包 startDemoFill() 注入 -55 dBm 后会被这个
+        // nil 覆盖，正是测试版「信号格全是灰的」根因。测试包统一忽略 BLE 状态转发。
         ble.$devices.sink { [weak self] list in
+            guard !DemoBuild.isOn else { return }
             Task { @MainActor in
                 guard let self else { return }
                 self.devices = list
@@ -157,17 +161,21 @@ final class AppModel: ObservableObject {
             }
         }.store(in: &cancellables)
         ble.$bleState.sink { [weak self] state in
+            guard !DemoBuild.isOn else { return }
             Task { @MainActor in self?.bleState = state }
         }.store(in: &cancellables)
         ble.$lastError.sink { [weak self] err in
+            guard !DemoBuild.isOn else { return }
             Task { @MainActor in self?.bleError = err }
         }.store(in: &cancellables)
         ble.$isConnected.sink { [weak self] connected in
+            guard !DemoBuild.isOn else { return }
             Task { @MainActor in
                 self?.bleConnectedName = connected ? self?.ble.connectedName : nil
             }
         }.store(in: &cancellables)
         ble.$rssi.sink { [weak self] value in
+            guard !DemoBuild.isOn else { return }
             Task { @MainActor in self?.rssi = value }
         }.store(in: &cancellables)
 

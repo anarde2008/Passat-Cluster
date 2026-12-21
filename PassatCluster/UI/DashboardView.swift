@@ -289,20 +289,24 @@ struct BottomStats: View {
             let heightFs = max(14, h * 0.51)
             let totalUnits: CGFloat = 6.6 + 8.5 + 11.4 * 2 + 0.42   // = 38.32
             let fs = min(heightFs, W / totalUnits)
+            // 用户 2026-12-21：下状态栏**所有文字**统一缩到当前大小的 90%。
+            // 只缩字号、不动几何：胶囊宽高 / 槽宽 / 指示条仍按 fs 推导，
+            // 于是文字余量更大、更不容易裁，且指示灯/百分比/尾缀/里程依旧严格同字号。
+            let textFs = fs * 0.90
             let chipH = fs * 1.40
             let gapMain = fs * 0.42     // 两能量胶囊之间
             let energyW = fs * 11.4
             let dE = gapMain / 2 + energyW / 2
             ZStack {
                 // 左：指示灯（只显示已触发的，贴左边界；字号由外部统一注入）
-                TelltaleArea(items: items, fontSize: fs)
+                TelltaleArea(items: items, fontSize: textFs, chipHeight: chipH)
                     .frame(width: fs * 6.6, height: h)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
                 // 右：总里程（贴右边界）。8.5 fs 足够容纳 "147,536 km"，
                 // 不再用 minimumScaleFactor 局部缩字号（那会让全栏字号不齐）。
                 Text(odoKm.map { Self.km($0) } ?? "—")
-                    .font(ClusterTheme.rounded(fs, .heavy))
+                    .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .frame(width: fs * 8.5, alignment: .trailing)
@@ -311,12 +315,12 @@ struct BottomStats: View {
                 // 中式对称美学：两枚胶囊以屏幕中轴为镜做绝对定位。
                 energyChip(value: hvSoc.map { Int($0.rounded()) },
                            tail: elecRange.map { "\(Int($0.rounded())) Km" },
-                           tint: ClusterTheme.green, fs: fs, chipH: chipH)
+                           tint: ClusterTheme.green, fs: fs, textFs: textFs, chipH: chipH)
                     .position(x: W / 2 - dE, y: h / 2)
 
                 energyChip(value: fuelLevel.map { Int($0.rounded()) },
                            tail: fuelRange.map { "\(Int($0.rounded())) Km" },
-                           tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, chipH: chipH)
+                           tint: Color(red: 1.0, green: 0.35, blue: 0.28), fs: fs, textFs: textFs, chipH: chipH)
                     .position(x: W / 2 + dE, y: h / 2)
             }
         }
@@ -329,11 +333,12 @@ struct BottomStats: View {
     /// 在 11.4 fs 的壳内由 frame 自动居中留白 0.51 fs，于是指示条中心
     /// 恰好落在胶囊中心（0.51 + 4.0 + 0.24 + 1.9/2 = 5.70 = 11.4/2）。
     /// 4.0 fs 的槽宽按 "670 Km" / "100%" 的实际字宽给足，故不需要局部缩字号。
-    private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat, chipH: CGFloat) -> some View {
+    private func energyChip(value: Int?, tail: String?, tint: Color,
+                            fs: CGFloat, textFs: CGFloat, chipH: CGFloat) -> some View {
         return ClusterChipShell(width: fs * 11.4, height: chipH) {
             HStack(spacing: fs * 0.24) {
                 Text(value.map { "\($0)%" } ?? "—")
-                    .font(ClusterTheme.rounded(fs, .heavy))
+                    .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .frame(width: fs * 4.0, alignment: .center)
@@ -353,7 +358,7 @@ struct BottomStats: View {
                 }
                 .frame(width: fs * 1.9, height: fs * 0.40)
                 Text(tail ?? "—")
-                    .font(ClusterTheme.rounded(fs, .heavy))
+                    .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(tail == nil ? ClusterTheme.textDim.opacity(0.55) : ClusterTheme.green)
                     .frame(width: fs * 4.0, alignment: .center)

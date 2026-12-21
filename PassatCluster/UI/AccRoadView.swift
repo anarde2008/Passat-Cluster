@@ -314,20 +314,10 @@ struct AccRoadView: View {
                     with: .color(.black.opacity(0.82)))
         }
 
-        // 8) 氛围粒子（仅在点亮时可见并缓慢下移）
-        if on {
-            for i in 0..<9 {
-                let r1 = abs((sin(Double(i) * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1))
-                let r2 = abs((sin(Double(i) * 78.233 + 1.7) * 43758.5453).truncatingRemainder(dividingBy: 1))
-                let r3 = abs((sin(Double(i) * 37.719 + 4.2) * 43758.5453).truncatingRemainder(dividingBy: 1))
-                let x = w * CGFloat(0.08 + 0.84 * r1)
-                let y = CGFloat(frac(r2 + t * (0.016 + 0.028 * r3))) * h
-                let rad = CGFloat(0.5 + r3 * 0.9)
-                let op = (0.08 + 0.18 * r3) * (active ? 1 : 0.55)
-                ctx.fill(Path(ellipseIn: CGRect(x: x - rad, y: y - rad, width: rad * 2, height: rad * 2)),
-                         with: .color(Color(hex: 0xEAF6FF).opacity(op)))
-            }
-        }
+        // 8) 路侧圣诞装扮 + 两侧天空粒子（替代旧版全屏随机粒子：
+        //    旧粒子 x 落在 0.08~0.92w，会飘进中间彩虹路，用户明确禁止）
+        drawChristmasSides(&ctx, w: w, h: h, cx: cx, t: t,
+                           on: on, active: active, rainbowHalf: rainbowHalf)
     }
 
     // MARK: - 前照灯扇形光锥
@@ -398,6 +388,221 @@ struct AccRoadView: View {
                     ]),
                     startPoint: CGPoint(x: cx - halfFar, y: 0),
                     endPoint: CGPoint(x: cx + halfFar, y: 0)))
+        }
+    }
+
+    // MARK: - 路侧圣诞装扮（透视树列 + 两侧天空粒子）
+
+    /// 「高级感」在这里不是把参考图的圣诞树/彩球/礼物堆上去，而是七条克制规则：
+    /// 1. **不抢主体**：彩虹路是画面唯一的高亮主体，两侧全部装饰亮度上限压到 0.55，
+    ///    靠近道路的粒子再淡一档；颜色只用「墨绿 + 香槟金 + 一点酒红 + 冷白」，
+    ///    与卡片棕金主题同色温，不搞高饱和红绿对撞；
+    /// 2. **透视一致**：树列与灯串沿 `rainbowHalf` 的同一透视方向排布，远小近大、远端淡近端实；
+    /// 3. **矢量极简**：树是三层叠三角 + 顶星 + 稀疏灯点，星/雪是几何笔画，不是卡通贴图；
+    /// 4. **硬隔离**：`guardHalf = 彩虹路边界 + 0.06w`，树冠和每个粒子的 x 都由
+    ///    `bandX(y, u)` 从侧带宽度反算，y 变化时自动收敛，**绝无可能飘到中间道路上**；
+    /// 5. **不同步**：每个物体有独立伪随机种子和速度，气球上升 / 星漂移 / 雪下落，
+    ///    周期互质，看不到重复图案；
+    /// 6. **慢**：速度 0.008~0.032 /s，灯点明暗 0.6 rad/s 级，无闪烁、无爆闪、无弹出；
+    /// 7. **两相位连续**：ACC 关闭 3s 时装饰不消失，只整体收一档亮度，63s 循环不闪断。
+    private static func drawChristmasSides(_ ctx: inout GraphicsContext,
+                                           w: CGFloat, h: CGFloat, cx: CGFloat,
+                                           t: TimeInterval, on: Bool, active: Bool,
+                                           rainbowHalf: (CGFloat) -> CGFloat) {
+        let global: CGFloat = on ? (active ? 1.0 : 0.82) : 0.62
+        let xMargin = w * 0.018
+
+        /// 侧带内边界到中轴的距离：彩虹路边界外再留 0.06w 的空白隔离带。
+        func guardHalf(_ y: CGFloat) -> CGFloat {
+            rainbowHalf(min(max(y, 0), h)) + w * 0.06
+        }
+        /// 左带宽度（右带镜像）：从画布边留白到隔离带外沿。
+        func bandWidth(_ y: CGFloat) -> CGFloat { max(cx - guardHalf(y) - xMargin, 0) }
+        /// 侧带内归一化横向位置 u∈[0,1] → 实际 x。u=1 最靠近道路，但仍在隔离带之外。
+        func bandX(_ y: CGFloat, u: CGFloat, side: CGFloat) -> CGFloat {
+            let lx = xMargin + (0.08 + 0.84 * min(max(u, 0), 1)) * bandWidth(y)
+            return side < 0 ? lx : w - lx
+        }
+        /// 越靠近彩虹路越淡，装饰不与主体争视线。
+        func edgeFade(_ u: CGFloat) -> CGFloat { 1.0 - 0.42 * u }
+
+        for side in [CGFloat(-1), 1] {
+            let sd: Double = side < 0 ? 0 : 13.7
+
+            // ① 路侧灯串：沿透视方向的一列暖金小点，不连线（连线会变成廉价灯带）
+            for k in 0..<10 {
+                let y = h * (0.09 + 0.076 * CGFloat(k))
+                let x = bandX(y, u: 0.95, side: side)
+                let r = w * (0.0018 + 0.0011 * CGFloat(k) / 9)
+                let a = (0.13 + 0.19 * CGFloat(k) / 9) * global
+                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                         with: .color(Color(hex: 0xFFD8A2).opacity(a)))
+            }
+
+            // ② 三棵透视圣诞树：远小近大，与四条车道线同灭点方向
+            for i in 0..<3 {
+                let y = h * (0.23 + 0.225 * CGFloat(i))
+                let k = (y + 0.70 * h) / (0.70 * h)
+                let treeH = h * 0.082 * CGFloat(pow(Double(k), 0.85))
+                let treeW = treeH * 0.62
+                let x = cx + side * (guardHalf(y) + treeW * 0.62)
+                guard x - treeW / 2 > xMargin, x + treeW / 2 < w - xMargin else { continue }
+                let depth = 0.62 + 0.19 * CGFloat(i)
+                drawTree(&ctx, x: x, baseY: y, treeH: treeH, treeW: treeW,
+                         t: t, seed: sd + Double(i) * 4.3,
+                         alpha: global * depth, withGift: i == 2)
+            }
+
+            // ③ 气球：上升 + 轻微摆动 + 细线，两端淡入淡出
+            for i in 0..<2 {
+                let s = sd + Double(i) * 3.1
+                let u = CGFloat(noise(i, 1.3 + s))
+                let speed = 0.018 + 0.011 * noise(i, 2.9 + s)
+                let p = frac(noise(i, 5.7 + s) + t * speed)
+                let y = h * (1.08 - 1.28 * CGFloat(p))
+                let sway = CGFloat(sin(t * 0.55 + s)) * w * 0.006
+                let x = bandX(y, u: 0.10 + 0.72 * u, side: side) + sway
+                let fade = CGFloat(sin(Double.pi * p)) * edgeFade(u)
+                let r = w * (0.010 + 0.004 * CGFloat(noise(i, 8.1 + s)))
+                let op = (0.34 + 0.14 * CGFloat(noise(i, 9.3 + s))) * fade * global
+                let tint: UInt32 = noise(i, 11.2 + s) > 0.5 ? 0xE8C88A : 0xB85A50
+                ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.82, y: y - r,
+                                                width: r * 1.64, height: r * 2.1)),
+                         with: .color(Color(hex: tint).opacity(op)))
+                ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.48, y: y - r * 0.66,
+                                                width: r * 0.24, height: r * 0.62)),
+                         with: .color(Color.white.opacity(op * 0.55)))
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: y + r * 1.1))
+                line.addLine(to: CGPoint(x: x + sway * 0.5, y: y + r * 2.5))
+                ctx.stroke(line, with: .color(Color(hex: 0xE8DCC4).opacity(op * 0.55)), lineWidth: 0.6)
+            }
+
+            // ④ 四芒小星：极缓慢漂移 + 极缓慢明暗（不是闪烁）
+            for i in 0..<3 {
+                let s = sd + 20.1 + Double(i) * 2.7
+                let u = CGFloat(noise(i, 3.3 + s))
+                let p = frac(noise(i, 6.1 + s) + t * (0.008 + 0.010 * noise(i, 7.7 + s)))
+                let y = h * (0.04 + 0.74 * CGFloat(p))
+                let x = bandX(y, u: 0.14 + 0.70 * u, side: side)
+                    + CGFloat(sin(t * 0.40 + s)) * w * 0.004
+                let r = w * (0.0045 + 0.0035 * CGFloat(noise(i, 10.3 + s)))
+                let breathe = 0.72 + 0.28 * CGFloat(sin(t * 0.9 + s))
+                let op = 0.42 * CGFloat(sin(Double.pi * p)) * breathe * edgeFade(u) * global
+                ctx.fill(starPath(cx: x, cy: y, r: r),
+                         with: .color(Color(hex: 0xF3E2BC).opacity(op)))
+            }
+
+            // ⑤ 小雪花：六角简笔，缓慢下落 + 横向摆动
+            for i in 0..<3 {
+                let s = sd + 41.5 + Double(i) * 2.2
+                let u = CGFloat(noise(i, 2.2 + s))
+                let p = frac(noise(i, 4.4 + s) + t * (0.018 + 0.014 * noise(i, 8.8 + s)))
+                let y = h * (-0.08 + 1.22 * CGFloat(p))
+                let x = bandX(y, u: 0.10 + 0.76 * u, side: side)
+                    + CGFloat(sin(t * 0.62 + s)) * w * 0.005
+                let r = w * (0.0032 + 0.0026 * CGFloat(noise(i, 12.1 + s)))
+                let op = 0.40 * CGFloat(sin(Double.pi * p)) * edgeFade(u) * global
+                ctx.stroke(snowPath(cx: x, cy: y, r: r),
+                           with: .color(Color(hex: 0xCBE4FF).opacity(op)), lineWidth: 0.7)
+            }
+        }
+    }
+
+    /// 确定性伪随机（同一物体每帧值不变，跨物体不重复）。
+    private static func noise(_ i: Int, _ salt: Double) -> Double {
+        frac(sin(Double(i) * 12.9898 + salt * 78.233 + 1.37) * 43758.5453)
+    }
+
+    /// 四芒星矢量笔画：外 4 点 / 内 4 点，比实心圆点更像"星"而不像噪点。
+    private static func starPath(cx: CGFloat, cy: CGFloat, r: CGFloat) -> Path {
+        var p = Path()
+        for k in 0..<8 {
+            let a = Double(k) * Double.pi / 4 - Double.pi / 2
+            let rr = r * (k % 2 == 0 ? 1.0 : 0.30)
+            let pt = CGPoint(x: cx + CGFloat(cos(a)) * rr, y: cy + CGFloat(sin(a)) * rr)
+            if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    /// 六角雪花：三条交叉细线，笔画极轻。
+    private static func snowPath(cx: CGFloat, cy: CGFloat, r: CGFloat) -> Path {
+        var p = Path()
+        for k in 0..<3 {
+            let a = Double(k) * Double.pi / 3
+            let dx = CGFloat(cos(a)) * r, dy = CGFloat(sin(a)) * r
+            p.move(to: CGPoint(x: cx - dx, y: cy - dy))
+            p.addLine(to: CGPoint(x: cx + dx, y: cy + dy))
+        }
+        return p
+    }
+
+    /// 一棵极简圣诞树：三层墨绿叠三角 + 树干 + 顶星微光 + 稀疏彩灯点 +（近处）礼物盒。
+    /// 所有尺寸由 treeH 单一尺度推导，灯点按确定性伪随机分布，绝不出现"贴图感"。
+    private static func drawTree(_ ctx: inout GraphicsContext,
+                                 x: CGFloat, baseY: CGFloat, treeH: CGFloat, treeW: CGFloat,
+                                 t: TimeInterval, seed: Double,
+                                 alpha: CGFloat, withGift: Bool) {
+        // 树干
+        let tw = treeW * 0.12, th = treeH * 0.13
+        ctx.fill(Path(CGRect(x: x - tw / 2, y: baseY - th, width: tw, height: th)),
+                 with: .color(Color(hex: 0x6B4A32).opacity(0.80 * alpha)))
+
+        // 三层枝叶：自下而上变窄、变亮
+        let greens: [UInt32] = [0x0B2620, 0x103529, 0x164232]
+        for i in 0..<3 {
+            let yB = baseY - treeH * (0.10 + 0.255 * CGFloat(i))
+            let yT = yB - treeH * 0.43
+            let half = treeW * 0.5 * (1 - 0.23 * CGFloat(i))
+            var tri = Path()
+            tri.move(to: CGPoint(x: x, y: yT))
+            tri.addLine(to: CGPoint(x: x - half, y: yB))
+            tri.addLine(to: CGPoint(x: x + half, y: yB))
+            tri.closeSubpath()
+            ctx.fill(tri, with: .color(Color(hex: greens[i]).opacity(0.92 * alpha)))
+            // 层底一道极细暖金描边 = 绕树灯串，不做连线
+            var hem = Path()
+            hem.move(to: CGPoint(x: x - half * 0.86, y: yB - treeH * 0.012))
+            hem.addLine(to: CGPoint(x: x + half * 0.86, y: yB - treeH * 0.012))
+            ctx.stroke(hem, with: .color(Color(hex: 0xE8C88A).opacity(0.16 * alpha)), lineWidth: 0.6)
+        }
+
+        // 顶星 + 一层很淡的光晕
+        let starY = baseY - treeH * 1.02
+        // 柔光用「大一圈的低透明度星形」叠加，而不是每棵树开一个 blur layer：
+        // TimelineView(.animation) 每帧重绘，6 次 blur 会白白吃掉真机帧率。
+        ctx.fill(starPath(cx: x, cy: starY, r: treeH * 0.135),
+                 with: .color(Color(hex: 0xFFE1A6).opacity(0.14 * alpha)))
+        ctx.fill(starPath(cx: x, cy: starY, r: treeH * 0.070),
+                 with: .color(Color(hex: 0xFFE1A6).opacity(0.88 * alpha)))
+
+        // 彩灯点：暖金为主，少量冷白与酒红；明暗以 0.6 rad/s 极缓变化
+        let bulbColors: [UInt32] = [0xFFD28A, 0xFFD28A, 0xE4F2FF, 0xC4524A]
+        for i in 0..<7 {
+            let a = noise(i, seed + 1.1), b = noise(i, seed + 3.7)
+            let ly = baseY - treeH * (0.18 + 0.68 * CGFloat(a))
+            let span = treeW * 0.40 * (1 - 0.55 * (baseY - ly) / treeH)
+            let lx = x + (CGFloat(b) * 2 - 1) * span
+            let r = treeH * (0.018 + 0.012 * CGFloat(noise(i, seed + 6.2)))
+            let breathe = 0.75 + 0.25 * CGFloat(sin(t * 0.6 + seed + Double(i)))
+            let op = 0.70 * breathe * alpha
+            ctx.fill(Path(ellipseIn: CGRect(x: lx - r, y: ly - r, width: r * 2, height: r * 2)),
+                     with: .color(Color(hex: bulbColors[i % bulbColors.count]).opacity(op)))
+        }
+
+        // 最近的树旁一个极简礼物盒（十字丝带），只出现一次，不做礼物堆
+        if withGift {
+            let g = treeH * 0.19
+            let gx = x + treeW * 0.52, gy = baseY - g
+            ctx.fill(Path(CGRect(x: gx - g / 2, y: gy, width: g, height: g)),
+                     with: .color(Color(hex: 0x8E3B36).opacity(0.62 * alpha)))
+            var ribbon = Path()
+            ribbon.move(to: CGPoint(x: gx, y: gy)); ribbon.addLine(to: CGPoint(x: gx, y: gy + g))
+            ribbon.move(to: CGPoint(x: gx - g / 2, y: gy + g * 0.5))
+            ribbon.addLine(to: CGPoint(x: gx + g / 2, y: gy + g * 0.5))
+            ctx.stroke(ribbon, with: .color(Color(hex: 0xE8C88A).opacity(0.55 * alpha)), lineWidth: 0.7)
         }
     }
 }

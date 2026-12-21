@@ -11,43 +11,52 @@ struct Telltale: Identifiable {
     var id: String { key }
 }
 
-/// 左下角指示灯区：只显示已触发项（当前仅故障灯；水温已按用户要求删除）。
-/// 按宽度自动换行，底部对齐。
+/// 左下角指示灯区（当前仅故障灯；水温已按用户要求删除）。
+///
+/// 2026-12-21 用户要求「故障灯胶囊样式和里面字体大小与电量胶囊统一」：
+/// 外壳直接复用能量胶囊的 `ClusterChipShell`（三层玻璃渐变 + 1px 白描边 + 0.6px 内高光），
+/// 胶囊高度由 BottomStats 注入同一个 `chipH`，字号由 BottomStats 注入同一个全栏字号。
+/// 唯一保留的差异是**文字语义色**（琥珀 = 警示），否则故障灯失去含义；
+/// 描边/底色/圆角/玻璃质感不再自成一套，整条下状态栏因此只有一种视觉语法。
 struct TelltaleArea: View {
     let items: [Telltale]
-    /// 下状态栏统一字号，由 BottomStats 注入：指示灯与电量/油量/里程完全同字号。
+    /// 下状态栏统一字号（BottomStats 注入，已含 0.90 缩放）
     let fontSize: CGFloat
+    /// 与右侧两枚能量胶囊完全相同的胶囊高度
+    let chipHeight: CGFloat
 
     var body: some View {
         GeometryReader { geo in
-            let fs = fontSize
-            let rows = Self.pack(items, maxWidth: geo.size.width, fs: fs)
+            let slotW = geo.size.width
+            let rows = Self.pack(items, maxWidth: slotW, fs: fontSize)
             TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                 let blinkOn = Int(ctx.date.timeIntervalSinceReferenceDate * 3.0) % 2 == 0
-                VStack(alignment: .leading, spacing: fs * 0.55) {
+                VStack(alignment: .leading, spacing: fontSize * 0.16) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        HStack(spacing: fs * 0.55) {
+                        let gap = fontSize * 0.16
+                        let cw = max(fontSize * 2,
+                                     (slotW - gap * CGFloat(max(row.count - 1, 0))) / CGFloat(max(row.count, 1)))
+                        HStack(spacing: gap) {
                             ForEach(row) { t in
-                                chip(t, fs: fs, blinkOn: blinkOn)
+                                chip(t, fs: fontSize, width: cw, chipH: chipHeight, blinkOn: blinkOn)
                             }
                         }
                     }
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
+                .frame(width: slotW, height: geo.size.height, alignment: .bottomLeading)
             }
         }
     }
 
-    private func chip(_ t: Telltale, fs: CGFloat, blinkOn: Bool) -> some View {
+    private func chip(_ t: Telltale, fs: CGFloat, width: CGFloat, chipH: CGFloat, blinkOn: Bool) -> some View {
         let bright = !t.blinks || blinkOn
-        return Text(t.text)
-            .font(ClusterTheme.rounded(fs, .heavy))
-            .foregroundStyle(bright ? t.color : t.color.opacity(0.32))
-            .padding(.horizontal, fs * 0.66)
-            .padding(.vertical, fs * 0.32)
-            .background(Capsule().fill(bright ? t.color.opacity(0.16) : Color.clear))
-            .overlay(Capsule().stroke(bright ? t.color.opacity(0.6) : t.color.opacity(0.25), lineWidth: 1))
-            .fixedSize()
+        return ClusterChipShell(width: width, height: chipH) {
+            Text(t.text)
+                .font(ClusterTheme.rounded(fs, .heavy))
+                .foregroundStyle(bright ? t.color : t.color.opacity(0.32))
+                .frame(width: width, height: chipH, alignment: .center)
+        }
+        .opacity(bright ? 1 : 0.72)
     }
 
     // MARK: 自动换行（按估算宽度贪心装行）
@@ -56,7 +65,7 @@ struct TelltaleArea: View {
         var rows: [[Telltale]] = []
         var cur: [Telltale] = []
         var width: CGFloat = 0
-        let gap = fs * 0.55
+        let gap = fs * 0.16
         for t in items {
             let w = chipWidth(t.text, fs: fs)
             let need = cur.isEmpty ? w : width + gap + w
@@ -73,11 +82,12 @@ struct TelltaleArea: View {
         return rows
     }
 
+    /// 与胶囊内实际字号一致估算；`fs * 0.9` 是壳内左右留白，不再是旧版的 padding 放大。
     private static func chipWidth(_ s: String, fs: CGFloat) -> CGFloat {
         var em: CGFloat = 0
         for ch in s.unicodeScalars {
             em += ch.value >= 0x2E80 ? 1.0 : 0.62
         }
-        return em * fs + fs * 1.32
+        return em * fs + fs * 0.9
     }
 }
