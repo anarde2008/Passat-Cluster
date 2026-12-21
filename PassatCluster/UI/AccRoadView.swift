@@ -11,10 +11,10 @@ import Foundation
 /// - 本车图片位于中间车道底部（Assets: CarTop），车底彩色反光随彩虹流动变色、车头前照光呼吸；
 /// - **装饰循环（2026-12-21 用户定稿）**：63 秒一轮，先「ACC 关闭效果」3 秒，
 ///   再「ACC 开启效果 / 动态彩虹路」60 秒，无限循环。不接真实 ACC 状态、不做状态文字。
-/// - **路侧圣诞（2026-12-21 第三轮）**：10 棵 3D 圣诞树种在中间道路的两条白色车道线上，
-///   每侧 5 棵按单点透视远小近大；每棵从 5 种「用户参考图 → 去木底座 / 拉高 / 略俯视 3D 渲染」的
-///   素材里确定性随机取一种；气球 / 小星 / 雪花只在道路两侧侧带内飘，绝不进入中间彩虹路；
-///   树上有缓慢明暗的亮晶晶星芒，树底有极淡暖金落地光。
+/// - **路侧圣诞（2026-12-21 第六轮）**：10 棵 3D 圣诞树种在中间道路的两条白色车道线上，
+///   每侧 5 棵按单点透视远小近大；用户指定只用那棵金棕树（去木底座 / 拉高 / 透明底）；
+///   每棵都有与场景一致的环境光影：朝外的三层软投影、树根接触影、树灯落地暖金光斑、
+///   彩虹路洒在树内侧的彩色环境光；气球 / 小星 / 雪花铺满整个画面，由设置页独立开关控制。
 /// - 关闭效果：静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子、无车底彩色反光）；
 /// - 开启效果：彩虹全亮并向近处流动，车底反光随彩虹变色；
 /// - **前照灯扇形光锥常亮**：现实里关 ACC 不等于关大灯。光从车头射出在地面铺开成
@@ -69,6 +69,19 @@ struct AccRoadView: View {
                         treeRow(canvasW: canvasW, canvasH: canvasH, pad: pad,
                                 dim: display == .off ? 0.80 : 1.0)
                     }
+                }
+
+                // 树身吃到的彩虹环境光：叠在树之上，只染朝路一侧的边缘，
+                // 每帧跟随彩虹相位连续变化（只画 10 个渐变，开销很低）
+                if showTrees {
+                    TimelineView(.animation) { tl in
+                        let t = tl.date.timeIntervalSinceReferenceDate
+                        Canvas { ctx, size in
+                            Self.drawTreeTint(&ctx, size: size, t: t,
+                                              on: Self.displayState(at: t) != .off)
+                        }
+                    }
+                    .padding(pad)
                 }
 
                 // 树上「亮晶晶」：叠在树层之上的一层小星芒，缓慢明暗、不爆闪
@@ -431,12 +444,12 @@ struct AccRoadView: View {
     /// 2. **透视一致**：10 棵树的中轴严格落在 `innerHalf(y)` 的两条白色车道线上，
     ///    与四条车道线共用同一灭点，远小近大、远端淡近端实、近处间距更大；
     ///    尺度在上一版基础上**等比放大 150%**，宽度压缩比保持不变；
-    /// 3. **真 3D 素材**：5 种树由用户给的 5 张实物图转成 3/4 俯视 3D 渲染、去掉木底座、
-    ///    拉高树身、保留金属星/缎带蝴蝶结/彩球/松果/灯串；
-    ///    素材改为真透明 RGBA 后以默认混合绘制，树身不透明地盖住其下的白色车道线，
-    ///    形成「树种在线上」的正确遮挡，不再让白线从树底穿透；
-    ///    星/雪/气球仍是矢量笔画，不与 3D 树抢质感；
-    /// 4. **确定性随机**：每棵树从 5 种素材里按自身种子取一种并固定下来，不每帧跳变；
+    /// 3. **真 3D 素材 + 环境光影**：唯一素材是用户指定的金棕树（去木底座 / 拉高 / 真透明 RGBA），
+    ///    保留金属星/缎带蝴蝶结/Merry Christmas 字/彩球/松果/灯串；树身不透明地盖住其下白线。
+    ///    「不假」靠光而不是靠贴图：场景有两光源（彩虹路在树内侧、车灯在画面下方），
+    ///    所以树影投向外侧兼上方（三层软影 + 接触影），树灯在地面投暖金光斑，
+    ///    彩虹路按同一相位给树内侧染彩色环境光；星/雪/气球仍是矢量笔画，不与 3D 树抢质感；
+    /// 4. **统一素材**：用户指定只用那一棵金棕树，10 棵同款，靠透视尺度与光影视差避免重复感；
     /// 5. **全画面分布**：气球 / 星 / 雪按分层 u 均匀铺满整个画布宽度（含中间道路上空），
     ///    不再局限于道路两侧；
     /// 6. **不同步**：每个物体独立种子与速度，气球上升 / 星漂移 / 雪下落；
@@ -472,14 +485,71 @@ struct AccRoadView: View {
         /// 只在画面最左右边缘略微收淡，中心不做任何衰减。
         func edgeFade(_ u: CGFloat) -> CGFloat { 1.0 - 0.12 * abs(u - 0.5) * 2 }
 
-        // 树底落地光：3D 树「种」在白线上需要一点与地面的接触感。
-        // 用极淡暖金环境光而不是黑影 —— 暗场里黑影看不见，还会盖住白线。
+        // 树的环境光影：这是「树长在路上」而不是「贴纸浮在路上」的关键。
+        // 场景里有两类光源，阴影和染色必须跟它们一致：
+        //   ① 彩虹路 = 树内侧的彩色面光源 → 阴影投向外侧，树内侧吃到彩色环境光；
+        //   ② 车灯 = 画面下方的冷白锥形光 → 阴影同时向上拖远。
+        // 三层软影（漫射半影 / 轮廓投影 / 接触影）+ 树灯落地光斑 + 地面彩色溢光。
         if showTrees {
             for s in treeSlots(w: w, h: h) {
-                let r = s.width * 0.52
-                ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.baseY - s.height * 0.016,
-                                                width: r * 2, height: s.height * 0.032)),
-                         with: .color(Color(hex: 0xE8B968).opacity(0.13 * s.alpha * global)))
+                let side: CGFloat = s.x < cx ? -1 : 1
+                let reach = s.height * 0.34
+
+                // ① 远半影：最大最淡，模拟发光路面的漫射光被树挡住
+                ctx.drawLayer { l in
+                    l.addFilter(.blur(radius: max(2.5, s.width * 0.11)))
+                    l.fill(Path(ellipseIn: CGRect(x: s.x + side * reach * 0.42 - s.width * 0.52,
+                                                  y: s.baseY - s.height * 0.22 - reach * 0.52,
+                                                  width: s.width * 1.04, height: reach)),
+                           with: .color(Color(hex: 0x02050C).opacity(0.32 * s.alpha * global)))
+                }
+                // ② 方向影：沿「外侧 + 上方」拖出锥形轮廓
+                ctx.drawLayer { l in
+                    l.addFilter(.blur(radius: max(1.4, s.width * 0.05)))
+                    l.fill(Path(ellipseIn: CGRect(x: s.x + side * reach * 0.20 - s.width * 0.38,
+                                                  y: s.baseY - s.height * 0.08 - reach * 0.30,
+                                                  width: s.width * 0.76, height: reach * 0.60)),
+                           with: .color(Color(hex: 0x030711).opacity(0.44 * s.alpha * global)))
+                }
+                // ③ 接触影：树根一小块浓影，让树真正「扎」在路面上
+                ctx.drawLayer { l in
+                    l.addFilter(.blur(radius: max(0.9, s.width * 0.022)))
+                    l.fill(Path(ellipseIn: CGRect(x: s.x + side * reach * 0.05 - s.width * 0.22,
+                                                  y: s.baseY - s.height * 0.040,
+                                                  width: s.width * 0.44, height: s.height * 0.056)),
+                           with: .color(Color.black.opacity(0.66 * s.alpha * global)))
+                }
+                // ④ 树灯落地光斑：暖金径向渐变，自发光用 screen 叠加
+                ctx.drawLayer { l in
+                    l.blendMode = .screen
+                    let glow = Gradient(stops: [
+                        .init(color: Color(hex: 0xFFD08A).opacity(0.26 * s.alpha * global), location: 0),
+                        .init(color: Color(hex: 0xFFB45E).opacity(0.09 * s.alpha * global), location: 0.45),
+                        .init(color: Color.clear, location: 1)
+                    ])
+                    l.fill(Path(ellipseIn: CGRect(x: s.x - s.width * 0.72,
+                                                  y: s.baseY - s.height * 0.20,
+                                                  width: s.width * 1.44, height: s.height * 0.34)),
+                           with: .radialGradient(glow, center: CGPoint(x: s.x, y: s.baseY - s.height * 0.035),
+                                                 startRadius: 0, endRadius: s.width * 0.72))
+                }
+                // ⑤ 彩虹路的环境色洒在树内侧附近的地面（与彩虹同一相位，流动时同步）
+                if on {
+                    ctx.drawLayer { l in
+                        l.blendMode = .screen
+                        let env = rainbowColor(Double(s.baseY / h) * (1.0 / 0.74) - frac(t * 0.22))
+                        let g = Gradient(stops: [
+                            .init(color: env.opacity(0.16 * s.alpha * global), location: 0),
+                            .init(color: Color.clear, location: 1)
+                        ])
+                        let ex = s.x - side * s.width * 0.34
+                        l.fill(Path(ellipseIn: CGRect(x: ex - s.width * 0.55,
+                                                      y: s.baseY - s.height * 0.55,
+                                                      width: s.width * 1.10, height: s.height * 0.95)),
+                               with: .radialGradient(g, center: CGPoint(x: ex, y: s.baseY - s.height * 0.22),
+                                                     startRadius: 0, endRadius: s.width * 0.55))
+                    }
+                }
             }
         }
 
@@ -556,6 +626,33 @@ struct AccRoadView: View {
         }
     }
 
+    /// 树身环境染色：彩虹路是紧挨着树的彩色面光源，树朝路一侧的边缘必须吃到它的颜色，
+    /// 否则树就是「自己的一套光照」，一眼假。与地面溢光层配合才构成完整的环境光闭环。
+    /// 只画每棵树一个径向渐变，不重绘树素材，帧率开销很低。
+    private static func drawTreeTint(_ ctx: inout GraphicsContext, size: CGSize,
+                                     t: TimeInterval, on: Bool) {
+        guard on else { return }
+        let w = size.width, h = size.height
+        let cx = w * 0.5
+        for s in treeSlots(w: w, h: h) {
+            let side: CGFloat = s.x < cx ? -1 : 1
+            let env = rainbowColor(Double(s.baseY / h) * (1.0 / 0.74) - frac(t * 0.22))
+            let ex = s.x - side * s.width * 0.30
+            ctx.drawLayer { l in
+                l.blendMode = .screen
+                let g = Gradient(stops: [
+                    .init(color: env.opacity(0.22 * s.alpha), location: 0),
+                    .init(color: Color.clear, location: 1)
+                ])
+                l.fill(Path(ellipseIn: CGRect(x: ex - s.width * 0.46,
+                                              y: s.baseY - s.height * 0.94,
+                                              width: s.width * 0.92, height: s.height * 0.92)),
+                       with: .radialGradient(g, center: CGPoint(x: ex, y: s.baseY - s.height * 0.46),
+                                             startRadius: 0, endRadius: s.width * 0.46))
+            }
+        }
+    }
+
     /// 确定性伪随机（同一物体每帧值不变，跨物体不重复）。
     private static func noise(_ i: Int, _ salt: Double) -> Double {
         frac(sin(Double(i) * 12.9898 + salt * 78.233 + 1.37) * 43758.5453)
@@ -621,32 +718,21 @@ struct AccRoadView: View {
                 // 树的中轴（而非树冠内缘）正落在白线上，左右镜像严格对称。
                 let x = cx + side * whiteLine
                 let idx = out.count
-                // 每棵按自身种子从 5 种素材里随机取一种，固定下来，不每帧跳变。
-                let assets = ["Tree01", "Tree02", "Tree03", "Tree04", "Tree05"]
-                let pick = Int(noise(i + (side < 0 ? 0 : 50), 3.7) * 5.0) % 5
+                // 用户指定：只用这一棵金棕树，10 棵完全同款，不再从 5 种里随机取。
                 let alpha: CGFloat = 0.60 + 0.40 * CGFloat(i) / 4
-                out.append(TreeSlot(index: idx, asset: assets[pick],
+                out.append(TreeSlot(index: idx, asset: "Tree01",
                                     x: x, baseY: y, height: th, width: tw, alpha: alpha))
             }
         }
         return out
     }
 
-    /// 树素材层：真透明 RGBA + 默认混合，树身不透明地盖住其下的白色车道线，
-    /// 形成「树骑在白线上」的正确遮挡（旧的纯黑底 .screen 会让白线整段穿透树底）。
-    /// 静态合成，不随 .animation 每帧重绘。
+    /// 树素材层：真透明 RGBA + 默认混合，树身不透明地盖住其下的白色车道线；
+    /// 接地阴影与光斑已交给场景 Canvas 的环境光层，这里只负责树本身。
+    /// 远处树更淡（空气透视），近处树更实；静态合成，不随 .animation 每帧重绘。
     private func treeRow(canvasW: CGFloat, canvasH: CGFloat, pad: CGFloat, dim: CGFloat) -> some View {
         let slots = Self.treeSlots(w: canvasW, h: canvasH)
         return ZStack(alignment: .topLeading) {
-            // 极小的不透明接地暗块：压住树根处的白线，视觉上是树脚下的接触阴影。
-            ForEach(slots.indices, id: \.self) { idx in
-                let s = slots[idx]
-                Ellipse()
-                    .fill(Color(hex: 0x06080C))
-                    .frame(width: s.width * 0.24, height: max(2, s.height * 0.05))
-                    .position(x: s.x, y: s.baseY - s.height * 0.008)
-                    .opacity(min(1, s.alpha * dim + 0.25))
-            }
             ForEach(slots.indices, id: \.self) { idx in
                 let s = slots[idx]
                 Image(s.asset)
@@ -654,8 +740,7 @@ struct AccRoadView: View {
                     .interpolation(.high)
                     .frame(width: s.width, height: s.height)
                     .position(x: s.x, y: s.baseY - s.height / 2)
-                    // 不透明度下限 0.90：不把白线从树身里透出来，景深只做很轻的一档。
-                    .opacity(max(0.90, s.alpha * dim))
+                    .opacity(max(0.78, s.alpha * dim))
             }
         }
         .frame(width: canvasW, height: canvasH)
