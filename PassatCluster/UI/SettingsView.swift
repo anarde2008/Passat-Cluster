@@ -35,7 +35,7 @@ struct SettingsView: View {
                 VStack(spacing: 0) {
                     settingRow(
                         title: "空中特效",
-                        subtitle: "气球、小星星、小雪花，飘满整个动画画面",
+                        subtitle: "气球、小星、雪花、云、流星、花瓣，飘满动画画面",
                         isOn: $showSkyEffects
                     )
                 }
