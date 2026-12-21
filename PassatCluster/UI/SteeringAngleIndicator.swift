@@ -6,7 +6,7 @@ import SwiftUI
 ///
 /// 「高级感」在这里的具体取向，与底栏整套共用同一套视觉语法：
 /// 1. **减法**：一枚细线轮盘 + 一组等宽数字，仅此而已。不堆渐变、发光、标签文字、装饰线。
-/// 2. **同构**：胶囊高度、圆角、玻璃底、1px 内高光与电量/油量胶囊完全一致，
+/// 2. **同构**：直接用 `ClusterChipShell`（电量/油量那套玻璃底 + 1px 内高光），
 ///    四件东西排成一行才像一套仪表，而不是四个后贴上去的补丁。
 /// 3. **色彩克制**：轮盘用主题色但降到 0.82；数值纯白；`+` 与 `°` 降到 0.5 透明度，
 ///    视线自然落在数字上，而不是被彩色抢走。
@@ -19,7 +19,8 @@ struct SteeringChip: View {
     let palette: DialPalette
     let fontSize: CGFloat
 
-    private var width: CGFloat { fontSize * 5.6 }
+    /// 用户定稿：原 5.6 fs 缩到 80%。内部元素同步收敛，仍整体居中。
+    private var width: CGFloat { fontSize * 4.48 }
     private var height: CGFloat { fontSize * 1.40 }
 
     /// `+12` 与 `°` 分开渲染，让符号更轻、更小，形成字号/透明度层次。
@@ -30,34 +31,27 @@ struct SteeringChip: View {
     }
 
     var body: some View {
-        HStack(spacing: fontSize * 0.38) {
-            SteeringWheelGlyph(tint: palette.accent2, angle: angle)
-                .frame(width: fontSize * 1.02, height: fontSize * 1.02)
+        // 壳与内容分离：无数据时只让内容降到 0.38，边框仍与其余三枚胶囊同亮同款。
+        // 内容宽 = 0.92 + 0.28 + 2.10 = 3.30 fs，在 4.48 fs 壳内左右各留 0.59 fs。
+        ClusterChipShell(width: width, height: height) {
+            HStack(spacing: fontSize * 0.28) {
+                SteeringWheelGlyph(tint: palette.accent2, angle: angle)
+                    .frame(width: fontSize * 0.92, height: fontSize * 0.92)
 
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(valueText)
-                    .font(ClusterTheme.rounded(fontSize * 0.72, .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.96))
-                Text("°")
-                    .font(ClusterTheme.rounded(fontSize * 0.54, .regular))
-                    .foregroundStyle(Color.white.opacity(0.50))
-                    .baselineOffset(fontSize * 0.20)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(valueText)
+                        .font(ClusterTheme.rounded(fontSize * 0.68, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white.opacity(0.96))
+                    Text("°")
+                        .font(ClusterTheme.rounded(fontSize * 0.50, .regular))
+                        .foregroundStyle(Color.white.opacity(0.50))
+                        .baselineOffset(fontSize * 0.19)
+                }
+                .frame(width: fontSize * 2.10, alignment: .center)
             }
-            .frame(width: fontSize * 2.7, alignment: .leading)
+            .opacity(angle == nil ? 0.38 : 1)
         }
-        .padding(.horizontal, fontSize * 0.44)
-        .frame(width: width, height: height)
-        .background(
-            LinearGradient(colors: [Color.white.opacity(0.085), Color.white.opacity(0.035), Color.black.opacity(0.26)],
-                           startPoint: .top, endPoint: .bottom)
-        )
-        .overlay(
-            Capsule().stroke(Color.white.opacity(0.20), lineWidth: 1)
-                .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.6).padding(0.5))
-        )
-        .clipShape(Capsule())
-        .opacity(angle == nil ? 0.38 : 1)
     }
 }
 

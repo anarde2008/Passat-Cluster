@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// 底栏「油门 / 刹车」双横条（油量胶囊右侧，2026-12-21 按用户手稿重做）。
+/// 底栏「油门 / 刹车」胶囊（油量胶囊右侧，按用户手稿实现）。
 ///
-/// 手稿内容 = 上下两根横向胶囊，左段实线填充、右段虚线轮廓，上绿下红。
+/// 手稿 = 上下两根横向胶囊：左段实线填充（绿=油门 / 红=刹车），右段虚线轮廓表示剩余量程。
+/// 用户 2026-12-21 反馈「右侧是空白」的根因：上一版做成了两根 0.32fs 的裸细线、
+/// 无数据整体 opacity 0.38、且没有胶囊外壳，在暗底上等于没画。
+/// 本次按用户明确要求补上与其他三枚**完全同款**的 `ClusterChipShell` 边框，
+/// 并把轨道高度、虚线对比度、填充亮度提到真正可见的量级。
 ///
-/// 「高级感」在这里的具体取向：
-/// 1. **不做外框**：手稿本来就是两根裸条，再加胶囊壳会变成"框里套框"，
-///    与左侧三个胶囊形成节奏（三实一虚），整体更透气。
-/// 2. **低饱和语义色**：玉绿 / 陶红，而不是纯 `#00FF00` / `#FF0000`。
-///    彩色只在真正踩下时出现，静止时只剩极淡的灰白轨道 —— 这是克制。
-/// 3. **填充即数据**：轨道右段用虚线表达"剩余量程"，左段实线表达"当前开度"，
-///    一眼读出比例，不需要数字、不需要标签、不需要刻度。
-/// 4. **动态有含义**：只有填充长度随踏板变化（0.16s easeOut），没有呼吸/发光/跳动。
+/// 「高级感」= 手稿语义被精确还原，而不是加特效：
+/// 1. **实/虚对立**：实线段是当前开度，虚线段是剩余量程，一眼读出比例，不要数字和刻度；
+/// 2. **色彩克制**：低饱和玉绿 / 陶红，彩色只在真正踩下时出现，静止时只有极淡灰白轨道；
+/// 3. **居中**：双条整体在胶囊内水平垂直双向居中，上下间距与左右留白按同一字号尺度推导；
+/// 4. **动态有含义**：只有填充长度随踏板变化（0.16s easeOut），没有呼吸/发光/跳动；
 /// 5. **不造假**：nil 时只留虚线空轨，绝不画一条假的 0% 填充。
 struct PedalIndicators: View {
     /// 油门踏板位置 0...100（标准 PID 0x49）
@@ -21,18 +22,23 @@ struct PedalIndicators: View {
     let fontSize: CGFloat
 
     private var width: CGFloat { fontSize * 3.4 }
-    private var barHeight: CGFloat { fontSize * 0.32 }
+    private var height: CGFloat { fontSize * 1.40 }
+    private var trackWidth: CGFloat { fontSize * 2.56 }
+    private var barHeight: CGFloat { fontSize * 0.36 }
 
     var body: some View {
-        VStack(spacing: fontSize * 0.26) {
-            PedalTrack(value: throttle,
-                       tint: Color(hex: 0x36D98A),
-                       width: width, height: barHeight)
-            PedalTrack(value: brake,
-                       tint: Color(hex: 0xE8564C),
-                       width: width, height: barHeight)
+        ClusterChipShell(width: width, height: height) {
+            VStack(spacing: fontSize * 0.24) {
+                PedalTrack(value: throttle,
+                           tint: Color(hex: 0x36D98A),
+                           width: trackWidth, height: barHeight)
+                PedalTrack(value: brake,
+                           tint: Color(hex: 0xE8564C),
+                           width: trackWidth, height: barHeight)
+            }
+            // 双条总高 0.36×2 + 0.24 = 0.96 fs，在 1.40 fs 壳内上下各留 0.22 fs；
+            // 条宽 2.56 fs 在 3.40 fs 壳内左右各留 0.42 fs。
         }
-        .frame(width: width, height: fontSize * 1.40)
     }
 }
 
@@ -50,18 +56,18 @@ private struct PedalTrack: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            // 剩余量程：极淡虚线轮廓（无数据时整体更淡）
+            // 内槽：让轨道在暗底上有「深度」而不是一根平线
             Capsule()
-                .stroke(Color.white.opacity(value == nil ? 0.10 : 0.20),
-                        style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            // 内槽：让轨道在暗底上有"深度"而不是一根平线
+                .fill(Color.white.opacity(0.055))
+            // 剩余量程：淡虚线轮廓（手稿右段），无数据时也不消失
             Capsule()
-                .fill(Color.white.opacity(0.035))
+                .stroke(Color.white.opacity(value == nil ? 0.30 : 0.34),
+                        style: StrokeStyle(lineWidth: 1.1, dash: [4, 3]))
 
             // 当前开度：自左填充，尾端略亮（不是纯色块）
             if value != nil {
                 Capsule()
-                    .fill(LinearGradient(colors: [tint.opacity(0.68), tint],
+                    .fill(LinearGradient(colors: [tint.opacity(0.70), tint],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(0, width * frac))
                     .clipShape(Capsule())
@@ -69,6 +75,6 @@ private struct PedalTrack: View {
             }
         }
         .frame(width: width, height: height)
-        .opacity(value == nil ? 0.38 : 1)
+        .opacity(value == nil ? 0.62 : 1)
     }
 }

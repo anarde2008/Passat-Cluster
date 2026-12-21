@@ -238,6 +238,36 @@ private struct GlowEnvelopeShape: Shape {
 
 // MARK: - 底栏：方向盘胶囊 | 电量胶囊 | 油量胶囊 | 踏板双条，两端为指示灯 / 总里程
 
+/// 四件元素（方向盘 / 电量 / 油量 / 踏板）**唯一共用**的胶囊外壳。
+/// 三层玻璃渐变 + 1px 外描边 + 0.6px 内高光，即电量/油量原先那套样式。
+/// 壳与内容分离：无数据时只让内容降透明度，边框仍是同一条轮廓线，
+/// 四枚胶囊在任何数据状态下看起来都是一套仪表。
+struct ClusterChipShell<Content: View>: View {
+    let width: CGFloat
+    let height: CGFloat
+    let content: Content
+
+    init(width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) {
+        self.width = width
+        self.height = height
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .frame(width: width, height: height)
+            .background(
+                LinearGradient(colors: [Color.white.opacity(0.085), Color.white.opacity(0.035), Color.black.opacity(0.26)],
+                               startPoint: .top, endPoint: .bottom)
+            )
+            .overlay(
+                Capsule().stroke(Color.white.opacity(0.20), lineWidth: 1)
+                    .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.6).padding(0.5))
+            )
+            .clipShape(Capsule())
+    }
+}
+
 /// 底栏布局（2026-12-21 按用户手稿重排）：
 /// 方向盘转角移到电量胶囊**左侧**，油门/刹车移到油量胶囊**右侧**。
 ///
@@ -259,21 +289,6 @@ struct BottomStats: View {
     let throttle: Double?
     let brake: Double?
     let palette: DialPalette
-
-    /// 与 SteeringChip 完全一致的胶囊外壳：三层玻璃渐变 + 1px 外描边 + 0.5px 内高光。
-    private func chipShell<C: View>(_ content: C, width: CGFloat, height: CGFloat) -> some View {
-        content
-            .frame(width: width, height: height)
-            .background(
-                LinearGradient(colors: [Color.white.opacity(0.085), Color.white.opacity(0.035), Color.black.opacity(0.26)],
-                               startPoint: .top, endPoint: .bottom)
-            )
-            .overlay(
-                Capsule().stroke(Color.white.opacity(0.20), lineWidth: 1)
-                    .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 0.6).padding(0.5))
-            )
-            .clipShape(Capsule())
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -318,17 +333,19 @@ struct BottomStats: View {
         .lineLimit(1)
     }
 
-    /// 一条电量/油量：数值 + 渐变条 + 续航尾缀。三段宽度固定（2.0 / 1.9 / 2.6 fs），
-    /// 尾缀没数据只显示淡色「—」，不再用 Color.clear 占位（占位会让框内看起来空一块）。
+    /// 一条电量/油量：数值 + 渐变条 + 续航尾缀。
+    /// **左右两段严格等宽（各 2.4 fs）、文字段内居中**：整组内容居中，且指示条中心
+    /// 恰好落在胶囊中心（0.81 + 2.4 + 0.24 + 1.9/2 = 4.40 = 8.8/2）。
+    /// 旧版左 2.0 / 右 2.6 不对称，条心偏左 0.3fs，在暗底上非常显眼。
     private func energyChip(value: Int?, tail: String?, tint: Color, fs: CGFloat, chipH: CGFloat) -> some View {
         let textFs = fs * 0.72
-        return chipShell(
+        return ClusterChipShell(width: fs * 8.8, height: chipH) {
             HStack(spacing: fs * 0.24) {
                 Text(value.map { "\($0)%" } ?? "—")
                     .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                    .frame(width: fs * 2.0, alignment: .trailing)
+                    .frame(width: fs * 2.4, alignment: .center)
                 ZStack(alignment: .leading) {
                     // 满量程槽底：同色 24% + 细描边，填充占比一眼可辨
                     Capsule()
@@ -348,11 +365,9 @@ struct BottomStats: View {
                     .font(ClusterTheme.rounded(textFs, .heavy))
                     .monospacedDigit()
                     .foregroundStyle(tail == nil ? ClusterTheme.textDim.opacity(0.55) : ClusterTheme.green)
-                    .frame(width: fs * 2.6, alignment: .leading)
+                    .frame(width: fs * 2.4, alignment: .center)
             }
-            .padding(.horizontal, fs * 0.50),
-            width: fs * 8.8, height: chipH
-        )
+        }
     }
 
     static func km(_ v: Double) -> String {
