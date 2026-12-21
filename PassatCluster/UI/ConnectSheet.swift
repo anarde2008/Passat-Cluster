@@ -145,7 +145,7 @@ struct ConnectSheet: View {
                     .font(ClusterTheme.rounded(10, .medium))
                     .foregroundStyle(ClusterTheme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-                    .lineLimit(4)
+                    .lineLimit(6)
             }
             .padding(.top, 4)
         }

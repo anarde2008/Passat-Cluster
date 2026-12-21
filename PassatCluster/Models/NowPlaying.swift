@@ -145,8 +145,17 @@ final class NowPlayingService {
     private var cachedArtwork: UIImage?
     /// 只打印一次系统实际返回的 key 列表：真机一次即可确认是「没数据」还是「key 名不匹配」。
     private var loggedKeys = false
-    /// 供连接页显示的一行诊断：下一次装包即可判定极空间是"没上报"还是"我们 key 解析错"。
-    private(set) var diagnostic: String = "MediaRemote: 尚未查询"
+    /// 供连接页显示的诊断：下一次装包即可判定是"权限门禁"还是"我们 key 解析错"。
+    private(set) var diagnostic: String = "MediaRemote：尚未查询"
+    /// 本轮受控通知是否派发。必须**跨所有诊断赋值点保留**：refresh 末尾会回退到
+    /// 系统音乐 App 并覆盖 diagnostic，若把通知状态只写在中间那句里，连接页永远看不到它，
+    /// 而这正是判断「Darwin 订阅这一招是否生效」的唯一证据。
+    private var noticeState = "未派发"
+
+    /// 统一写入诊断，末尾恒定附带受控通知状态，任何后续覆盖都不会丢掉这个判定依据。
+    private func setDiagnostic(_ message: String) {
+        diagnostic = message + "\n受控通知=\(noticeState)"
+    }
 
     init() {
         var fn: MRGetInfo?
@@ -187,18 +196,15 @@ final class NowPlayingService {
     /// 是否收到过 mediaremoted 的受控通知（供诊断判定订阅是否生效）。
     func consumeNotificationFlag() -> Bool { rawCache.consumeChanged() }
 
-    /// MediaRemote 是否可用（可用时无需申请媒体库权限）
-    var usesMediaRemote: Bool { mrGetInfo != nil }
-
-    /// 只有 MediaRemote 不可用时，才需要回退链路的媒体库权限
-    var needsMediaLibraryPermission: Bool { mrGetInfo == nil }
-
+    /// 注意：MediaRemote **能加载 ≠ 能读到数据**（entitlement 门禁）。因此媒体库权限
+    /// 必须无条件申请，不能用「框架是否加载成功」来决定 —— 旧代码正是错在这里，
+    /// 导致回退链路从未生效。此处不再暴露 needsMediaLibraryPermission 之类的开关。
     func refresh() async -> NowPlayingInfo {
         guard let fn = mrGetInfo else {
-            diagnostic = "MediaRemote 框架不可用，回退系统音乐 App"
+            setDiagnostic("MediaRemote 框架不可用，回退系统音乐 App")
             return refreshSystemMusic()
         }
-        let notified = consumeNotificationFlag()
+        noticeState = consumeNotificationFlag() ? "已派发" : "未派发"
 
         // mediaremoted 首次响应常是空字典（会话刚建立），第二次才带真实曲目 → 最多两次尝试。
         for attempt in 0..<2 {
@@ -209,17 +215,19 @@ final class NowPlayingService {
                 NowPlayingRawCache.shared.store(dict)
             }
 
-            // 主线程轮询等待回调（最多 ~300ms）。绝不在这里 resume continuation。
+            // 主线程轮询等待回调（最多 ~200ms）。绝不在这里 resume continuation。
+            // 与外层 80ms 重试合计最坏 480ms < AppModel 的 0.5s 刷新周期，
+            // 否则 while 循环会被查询本身拖成约 1s 一轮，「0.5s 刷新」只是纸面参数。
             var gotEmpty = false
-            for _ in 0..<15 {
+            for _ in 0..<10 {
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 let (value, updated) = rawCache.take(after: base)
                 guard updated else { continue }
                 // 空字典 → 本轮没拿到（可能是会话刚建立的空响应），跳出内层重试。
                 guard let dict = value, !dict.isEmpty else {
-                    diagnostic = "空字典：mediaremoted 拒绝下发 Now Playing\n"
+                    setDiagnostic("空字典：mediaremoted 拒绝下发 Now Playing\n"
                         + "缺签名权限 com.apple.mediaremote.nowplaying（Sideloadly 免费签名不含）\n"
-                        + "受控通知=\(notified ? "已派发" : "未派发")｜用系统「音乐」App 放歌可立即显示"
+                        + "用系统「音乐」App 放歌可立即显示")
                     gotEmpty = true
                     break
                 }
@@ -230,12 +238,11 @@ final class NowPlayingService {
                 break
             }
             if !gotEmpty {                // 回调根本没来：重试也无用
-                diagnostic = "回调未到达（框架已加载、通知已注册）\n"
-                    + "受控通知=\(notified ? "已派发" : "未派发")｜大概率仍为权限门禁"
+                setDiagnostic("回调未到达（框架已加载、通知已注册）｜大概率仍为权限门禁")
                 break
             }
             if attempt == 0 {
-                try? await Task.sleep(nanoseconds: 120_000_000)  // 120ms 后再试一次
+                try? await Task.sleep(nanoseconds: 80_000_000)   // 80ms 后再试一次
             }
         }
         // 两次都拿不到真实曲目 → 回退系统「音乐」App；仍无则走占位。
@@ -269,9 +276,9 @@ final class NowPlayingService {
         }
         let title = stringValue(dict, "Title")
         // 诊断始终更新，即使解析失败也要能看出"回调到底给了什么"。
-        diagnostic = dict.isEmpty
+        setDiagnostic(dict.isEmpty
             ? "MediaRemote：回调空字典（权限门禁，非空源问题）"
-            : "MediaRemote：\(dict.count) 项 | Title=\(title.isEmpty ? "无" : title) | keys=\(dict.keys.sorted().joined(separator: ","))"
+            : "MediaRemote：\(dict.count) 项 | Title=\(title.isEmpty ? "无" : title) | keys=\(dict.keys.sorted().joined(separator: ","))")
         guard !title.isEmpty else { return .empty }
 
         let artist = stringValue(dict, "Artist")
@@ -307,12 +314,11 @@ final class NowPlayingService {
         guard let item, state == .playing || state == .paused else {
             lastKey = ""
             cachedArtwork = nil
-            diagnostic = "系统音乐 App：无在播项目\n"
-                + "腾讯/QQ音乐等第三方歌名需 com.apple.mediaremote.nowplaying 签名权限，当前免费签名不含；\n"
-                + "把歌放进系统「音乐」App（Apple Music / 导入本地）播放即可显示真实歌名"
+            setDiagnostic("系统音乐 App：无在播项目｜第三方歌名需 com.apple.mediaremote.nowplaying 权限\n"
+                + "把歌放进系统「音乐」App（Apple Music / 导入本地）播放即可显示真实歌名")
             return .empty
         }
-        diagnostic = "系统音乐 App：\(item.title ?? "?")（MediaRemote 无数据，回退生效）"
+        setDiagnostic("系统音乐 App：\(item.title ?? "?")（MediaRemote 无数据，回退生效）")
         var info = NowPlayingInfo()
         info.title = item.title ?? ""
         info.artist = item.artist ?? ""
