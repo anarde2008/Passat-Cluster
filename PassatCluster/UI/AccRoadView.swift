@@ -7,6 +7,7 @@ import Foundation
 /// - 正方形卡片（与左侧媒体卡同尺寸），居于「圆盘—右边界」正中；
 /// - 不显示任何 ACC 状态文字，状态只由点亮/流动表达；
 /// - 四条细白线（外侧边线 + 内侧中间车道边线）的相对位置按用户手绘稿，且全部为**单点透视直线**：灭点在画布正上方 0.70h 的中线上，外侧两条从顶部 ±0.25w 起、约 70% 高度处抵达左右边缘；内侧两条从顶部 ±0.091w 起张到底部 ±0.221w，包住本车；
+/// - **内侧两条在 ACC 关闭时是虚线**（符合现实道路），ACC 开启时收为实线；虚线按世界等距在 log 透视坐标上分段，远端短近端长；
 /// - **仅中间车道显示彩虹路**（严格裁剪在中间车道内，向近处流动），两侧车道保持暗色；
 /// - 本车图片位于中间车道底部（Assets: CarTop），车底彩色反光随彩虹流动变色、车头前照光呼吸；
 /// - **装饰循环（2026-12-21 用户定稿）**：63 秒一轮，先「ACC 关闭效果」3 秒，
@@ -15,14 +16,14 @@ import Foundation
 ///   由设置页开关独立控制；全部矢量绘制、独立种子与速度、两端淡入淡出，不进入真实 ACC 状态链路。
 /// - **贴地装饰（2026-12-21 新增）**：两条白色车道线上的发光道钉、中间车道内的路面流萤、
 ///   车尾拖出的彩色光带；都跟随彩虹相位，63 秒两相位连续（关闭相位只收一档亮度，不突然消失）。
-/// - 关闭效果：静态暗色 3 车道与小车（不点亮彩虹、不流动、无粒子、无车底彩色反光，装饰收暗）；
+/// - 关闭效果：静态暗色 3 车道与小车（内侧车道线为虚线、不点亮彩虹、不流动、无粒子、无车底彩色反光，装饰收暗）；
 /// - 开启效果：彩虹全亮并向近处流动，车底反光随彩虹变色；
 /// - **前照灯扇形光锥常亮**：现实里关 ACC 不等于关大灯。光从车头射出在地面铺开成
 ///   一片近窄远宽的扇形渐变区（不是两个亮点），两个相位都存在，关闭相位只收一档亮度。
 /// - 不画车道居中或方向盘（本车只有 ACC、没有 LCC）。
 ///
 /// 循环相位以 `timeIntervalSinceReferenceDate` 为准，跨帧连续、不跳相位；
-/// 状态只控制亮度，彩虹流动相位 `rbPhase` 独立恒定，所以切换瞬间不会闪一下。
+/// 状态控制亮度与内侧车道线的实/虚，虚实通过间隙张开过渡，彩虹流动相位 `rbPhase` 独立恒定，切换瞬间不会闪一下。
 struct AccRoadView: View {
     let palette: DialPalette
     /// 开关写在设置页，用 @AppStorage 与设置页共享同一份 UserDefaults，切页即时生效。
@@ -164,14 +165,21 @@ struct AccRoadView: View {
             p.closeSubpath()
             return p
         }
-        /// 沿一条线的"带"：中心 x = cx + side × half(y)，半宽由 wTop → wBot
-        func stripPath(_ half: (CGFloat) -> CGFloat, side: CGFloat, wTop: CGFloat, wBot: CGFloat, steps: Int = 28) -> Path {
+        /// 沿一条线的"带"：中心 x = cx + side × half(y)，半宽由 wTop → wBot。
+        /// yFrom/yTo 用于截取其中一段（画透视虚线时每一段单独取）；厚度仍按整幅画布的位置插值，
+        /// 所以截出来的短段和整条线一样「远细近粗」，不会出现接缝。
+        func stripPath(_ half: (CGFloat) -> CGFloat, side: CGFloat, wTop: CGFloat, wBot: CGFloat,
+                       yFrom: CGFloat? = nil, yTo: CGFloat? = nil, steps: Int = 28) -> Path {
+            let y0 = yFrom ?? -padT
+            let y1 = yTo ?? h + padT
+            let total = h + 2 * padT
             var a: [CGPoint] = [], b: [CGPoint] = []
             for i in 0...steps {
                 let tt = CGFloat(i) / CGFloat(steps)
-                let y = -padT + (h + 2 * padT) * tt
+                let y = y0 + (y1 - y0) * tt
+                let globalT = (y + padT) / total
                 let xc = cx + side * half(y)
-                let ww = wTop + (wBot - wTop) * tt
+                let ww = wTop + (wBot - wTop) * globalT
                 a.append(CGPoint(x: xc - ww, y: y))
                 b.append(CGPoint(x: xc + ww, y: y))
             }
@@ -280,14 +288,52 @@ struct AccRoadView: View {
         drawGroundFireflies(&ctx, w: w, h: h, t: t,
                             rbPhase: rbPhase, lane: lane, on: on, active: active)
 
-        // 4) 两条车道分隔线（细白线；3 条车道；画在彩虹之上，ACC 关闭时也显示）
+        // 4) 两条车道分隔线（3 条车道；画在彩虹之上，ACC 关闭时也显示）。
+        //    现实里的车道分隔线是虚线：ACC 关闭 3s 内按单点透视画等距虚线（远端短、近端长），
+        //    ACC 开启 60s 内收为实线。切换不是两套图形叠加，而是让每段末端的间隙从 0 张开到
+        //    半个周期——虚线「长出来」而不是「闪出来」，63s 循环不跳变。
         let laneGrad = Gradient(stops: [
             .init(color: Color.white.opacity(0.28), location: 0),
             .init(color: Color.white.opacity(0.72), location: 0.45),
             .init(color: Color.white.opacity(0.95), location: 1)
         ])
+
+        // 关闭相位 0~3s，两端各留 0.45s 做间隙开合；开启相位 duty=1（实线）。
+        let cyc63 = t.truncatingRemainder(dividingBy: 63.0)
+        let ramp = 0.45
+        let open: CGFloat = cyc63 < 3.0
+            ? CGFloat(min(min(cyc63 / ramp, (3.0 - cyc63) / ramp), 1.0))
+            : 0
+        let duty = 1.0 - 0.50 * open          // 1 = 实线；0.5 = 线段与间隙等长
+
+        // 等距是「世界坐标等距」：透视下屏幕 y 的步长 ∝ 到灭点的距离，
+        // 故在 log(y + 0.70h) 上等分，近端线段长、远端线段短，与四条车道线同一灭点。
+        let vanish = 0.70 * h
+        let sTop = log(Double((-padT + vanish) / vanish))
+        let sBot = log(Double((h + padT + vanish) / vanish))
+        let du = (sBot - sTop) / 8.0
+        func lanePath(side: CGFloat) -> Path {
+            guard duty < 0.999 else {
+                return stripPath(innerHalf, side: side, wTop: 0.42, wBot: 0.80)
+            }
+            var p = Path()
+            let i0 = Int(floor(sTop / du))
+            let i1 = Int(ceil(sBot / du))
+            for i in i0...i1 {
+                let a = max(sTop, Double(i) * du)
+                let b = min(sBot, Double(i) * du + du * Double(duty))
+                guard b > a else { continue }
+                let ya = vanish * CGFloat(exp(a)) - vanish
+                let yb = vanish * CGFloat(exp(b)) - vanish
+                guard yb - ya > 1.5 else { continue }   // 画布顶外的一小截残段不画
+                p.addPath(stripPath(innerHalf, side: side, wTop: 0.42, wBot: 0.80,
+                                    yFrom: ya, yTo: yb, steps: 4))
+            }
+            return p
+        }
+
         for side in [CGFloat(-1), 1] {
-            let p = stripPath(innerHalf, side: side, wTop: 0.42, wBot: 0.80)
+            let p = lanePath(side: side)
             ctx.drawLayer { l in
                 l.addFilter(.blur(radius: 1.2))
                 l.opacity = 0.36
