@@ -4,7 +4,6 @@ import SwiftUI
 /// 开关用 @AppStorage 直接落 UserDefaults，AccRoadView 读同一组 key，切页即时生效、无需重启。
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("accShowChristmasTrees") private var showChristmasTrees = true
     @AppStorage("accShowSkyEffects") private var showSkyEffects = true
 
     var body: some View {
@@ -35,12 +34,6 @@ struct SettingsView: View {
 
                 VStack(spacing: 0) {
                     settingRow(
-                        title: "圣诞树",
-                        subtitle: "道路两侧白色车道线上的 3D 圣诞树、树底落地光与树上亮晶晶",
-                        isOn: $showChristmasTrees
-                    )
-                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 16)
-                    settingRow(
                         title: "空中特效",
                         subtitle: "气球、小星星、小雪花，飘满整个动画画面",
                         isOn: $showSkyEffects
@@ -48,7 +41,7 @@ struct SettingsView: View {
                 }
                 .glassCard(radius: 14)
 
-                Text("两项互不影响；关闭后该组内容整组不绘制，63 秒循环与其余动画保持连续。")
+                Text("关闭后该组内容整组不绘制，63 秒循环与其余动画保持连续。")
                     .font(ClusterTheme.rounded(11, .medium))
                     .foregroundStyle(ClusterTheme.silverDim)
                     .padding(.top, 12)
