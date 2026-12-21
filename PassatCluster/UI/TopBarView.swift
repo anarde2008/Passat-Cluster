@@ -40,7 +40,7 @@ struct TopBarView: View {
                             if phone.isCharging {
                                 Image(systemName: "bolt.fill")
                                     .font(.system(size: size * 0.62, weight: .heavy))
-                                    .foregroundStyle(Color.white.opacity(0.96))
+                                    .foregroundStyle(ClusterTheme.green)
                             }
                         }
                     }
@@ -89,9 +89,10 @@ struct TopBarView: View {
         }
     }
 
-    /// 用户定稿：手机电量一律纯白（与日期 `Color.white.opacity(0.96)` 一致），不再用绿色。
-    /// 仅低电量保留红色安全语义；这不是"绿色"。
+    /// 用户定稿：手机电量**非充电态**纯白（与日期一致）；**充电态恢复绿色**，
+    /// 电池图标 + 百分比 + 闪电三者同色。低电量保留红色安全语义。
     private var batteryColor: Color {
+        if phone.isCharging { return ClusterTheme.green }
         if batteryLow { return ClusterTheme.red }
         return phone.batteryPercent == nil ? ClusterTheme.textDim : Color.white.opacity(0.96)
     }
