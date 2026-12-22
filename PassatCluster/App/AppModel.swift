@@ -5,16 +5,16 @@ import CoreBluetooth
 import UIKit
 import MediaPlayer
 
-// MARK: - 排版验收测试包开关（正式版只需改这一行）
+// MARK: - 排版验收测试包开关（当前为正式版：isOn = false）
 
-/// `isOn = true` 编译出来的就是「固定虚拟数据」测试包：
+/// `isOn = true` 编译出来的是「固定虚拟数据」测试包：
 /// 启动即把仪表盘上每一个显示槽位填满，数值恒定不变，方便截图核对
 /// 「下状态栏文字是否同大小 / 尾缀与总里程有没有被裁」。
 /// 不扫描蓝牙、不启动 ELM327 轮询、不刷新手机电量与媒体信息，
 /// 因此画面不会因为真值变化而闪烁，也不会出现偶然的「—」。
-/// 正式包把 `isOn` 改回 `false` 重新编译即可，其余代码零改动。
+/// 当前正式版 `isOn = false`：正常扫描 / 连接蓝牙、启动 ELM327 轮询、读取真实车辆数据。
 private enum DemoBuild {
-    static let isOn = true
+    static let isOn = false
 
     /// 总里程：用户指定值，显示为 "147,500 km"，用于验证 8.5fs 槽宽是否裁字。
     static let odoKm: Double = 147500
